@@ -126,6 +126,69 @@ namespace Connect_Guru.Repositories
             return demands;
         }
 
+        /// <summary>
+        /// Open demands restricted to the given CategoryIds (a business's registered categories),
+        /// still requiring the category to be active. Used by the Demand Response module.
+        /// </summary>
+        public async Task<List<Demand>> GetOpenDemandsForCategoriesAsync(List<int> categoryIds)
+        {
+            var ids = categoryIds.Distinct().ToList();
+            if (ids.Count == 0) return new List<Demand>();
+
+            var paramNames = ids.Select((_, i) => $"@cat{i}").ToList();
+            var sql = $@"
+                SELECT d.* FROM Demands d
+                INNER JOIN Categories c ON c.CategoryId = d.CategoryId
+                WHERE d.Status = 'Open' AND c.IsActive = TRUE
+                  AND d.CategoryId IN ({string.Join(",", paramNames)})
+                ORDER BY d.CreatedAt DESC";
+
+            var demands = new List<Demand>();
+            await using var conn = CreateConnection();
+            await conn.OpenAsync();
+            await using var cmd = new MySqlCommand(sql, conn);
+            for (int i = 0; i < ids.Count; i++)
+                cmd.Parameters.AddWithValue(paramNames[i], ids[i]);
+
+            await using var reader = (MySqlDataReader)await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+                demands.Add(MapDemand(reader));
+
+            return demands;
+        }
+
+        // ────────────────────────────────────────────────────────────
+        // DEMAND VIEWS (business-side "opened this demand" tracking)
+        // ────────────────────────────────────────────────────────────
+
+        /// <summary>Logs one visit -- called each time a business successfully opens a demand's full detail view.</summary>
+        public async Task RecordDemandViewAsync(int demandId, int businessId)
+        {
+            const string sql = @"
+                INSERT INTO DemandViews (DemandId, BusinessId, ViewedAt)
+                VALUES (@DemandId, @BusinessId, NOW())";
+
+            await using var conn = CreateConnection();
+            await conn.OpenAsync();
+            await using var cmd = new MySqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@DemandId", demandId);
+            cmd.Parameters.AddWithValue("@BusinessId", businessId);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        /// <summary>Number of distinct businesses that have viewed this demand -- shown to the User who posted it.</summary>
+        public async Task<int> GetDemandViewCountAsync(int demandId)
+        {
+            const string sql = "SELECT COUNT(DISTINCT BusinessId) FROM DemandViews WHERE DemandId = @DemandId";
+
+            await using var conn = CreateConnection();
+            await conn.OpenAsync();
+            await using var cmd = new MySqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@DemandId", demandId);
+
+            return Convert.ToInt32(await cmd.ExecuteScalarAsync());
+        }
+
         public async Task<bool> UpdateDemandAsync(int demandId, UpdateDemandRequestDto dto, Demand existing)
         {
             const string sql = @"

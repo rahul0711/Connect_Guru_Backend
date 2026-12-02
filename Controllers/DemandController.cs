@@ -69,7 +69,9 @@ namespace Connect_Guru.Controllers
         private async Task<DemandDto> ComposeDemandDtoAsync(Demand demand)
         {
             var category = await _categoryRepository.GetCategoryByIdAsync(demand.CategoryId);
-            return MapToDto(demand, category);
+            var dto = MapToDto(demand, category);
+            dto.ViewCount = await _demandRepository.GetDemandViewCountAsync(demand.DemandId);
+            return dto;
         }
 
         // ────────────────────────────────────────────────────────────
@@ -77,7 +79,7 @@ namespace Connect_Guru.Controllers
         // ────────────────────────────────────────────────────────────
 
         [HttpPost]
-        [Authorize(Roles = "User")]
+        [Authorize(Roles = "User,Business")]
         public async Task<IActionResult> CreateDemand([FromBody] CreateDemandRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -125,7 +127,7 @@ namespace Connect_Guru.Controllers
         // ────────────────────────────────────────────────────────────
 
         [HttpGet("my")]
-        [Authorize(Roles = "User")]
+        [Authorize(Roles = "User,Business")]
         public async Task<IActionResult> GetMyDemands()
         {
             try
@@ -177,7 +179,7 @@ namespace Connect_Guru.Controllers
         // ────────────────────────────────────────────────────────────
 
         [HttpGet("{id}")]
-        [Authorize(Roles = "User")]
+        [Authorize(Roles = "User,Business")]
         public async Task<IActionResult> GetDemandById(int id)
         {
             try
@@ -206,8 +208,8 @@ namespace Connect_Guru.Controllers
         // UPDATE DEMAND
         // ────────────────────────────────────────────────────────────
 
-        [HttpPut("{id}")]
-        [Authorize(Roles = "User")]
+        [HttpPatch("{id}")]
+        [Authorize(Roles = "User,Business")]
         public async Task<IActionResult> UpdateDemand(int id, [FromBody] UpdateDemandRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -253,11 +255,11 @@ namespace Connect_Guru.Controllers
         // ────────────────────────────────────────────────────────────
 
         [HttpPatch("{id}/close")]
-        [Authorize(Roles = "User")]
+        [Authorize(Roles = "User,Business")]
         public Task<IActionResult> CloseDemand(int id) => ChangeStatusAsync(id, "Closed");
 
         [HttpPatch("{id}/cancel")]
-        [Authorize(Roles = "User")]
+        [Authorize(Roles = "User,Business")]
         public Task<IActionResult> CancelDemand(int id) => ChangeStatusAsync(id, "Cancelled");
 
         /// <summary>

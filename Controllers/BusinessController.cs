@@ -13,19 +13,25 @@ namespace Connect_Guru.Controllers
     {
         private readonly BusinessRepository _businessRepository;
         private readonly CategoryRepository _categoryRepository;
+        private readonly PlanRepository _planRepository;
+        private readonly SubscriptionRepository _subscriptionRepository;
         private readonly ILogger<BusinessesController> _logger;
         private readonly IWebHostEnvironment _env;
 
         public BusinessesController(
             BusinessRepository businessRepository,
             CategoryRepository categoryRepository,
+            PlanRepository planRepository,
+            SubscriptionRepository subscriptionRepository,
             ILogger<BusinessesController> logger,
             IWebHostEnvironment env)
         {
-            _businessRepository = businessRepository;
-            _categoryRepository = categoryRepository;
-            _logger             = logger;
-            _env                = env;
+            _businessRepository     = businessRepository;
+            _categoryRepository     = categoryRepository;
+            _planRepository         = planRepository;
+            _subscriptionRepository = subscriptionRepository;
+            _logger                  = logger;
+            _env                     = env;
         }
 
         private int GetUserIdFromToken()
@@ -115,7 +121,7 @@ namespace Connect_Guru.Controllers
                 await image.CopyToAsync(fileStream);
             }
 
-            return $"/images/businesses/{uniqueFileName}";
+            return uniqueFileName;
         }
 
         /// <summary>Best-effort cleanup of files saved to disk when the DB transaction that would reference them fails.</summary>
@@ -134,6 +140,37 @@ namespace Connect_Guru.Controllers
                 {
                     _logger.LogWarning(ex, "Failed to clean up orphaned image file {Url}.", url);
                 }
+            }
+        }
+
+        /// <summary>
+        /// A business created without choosing a plan is treated as being on the Free plan by default.
+        /// Best-effort: silently does nothing if no active Free (Price = 0) plan exists yet, and never
+        /// fails business creation itself if this step errors.
+        /// </summary>
+        private async Task AutoAssignFreePlanAsync(int businessId)
+        {
+            try
+            {
+                var freePlan = (await _planRepository.GetAllPlansAsync(onlyActive: true))
+                    .FirstOrDefault(p => p.Price == 0);
+
+                if (freePlan == null)
+                    return;
+
+                var now = DateTime.UtcNow;
+                await _subscriptionRepository.CreateActiveSubscriptionAsync(new BusinessSubscription
+                {
+                    BusinessId = businessId,
+                    PlanId     = freePlan.PlanId,
+                    StartDate  = now,
+                    EndDate    = now.AddDays(freePlan.DurationInDays),
+                    Status     = "Active"
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not auto-assign Free plan to new business {BusinessId}.", businessId);
             }
         }
 
@@ -242,6 +279,8 @@ namespace Connect_Guru.Controllers
                     var id = await _businessRepository.CreateBusinessWithDetailsAsync(
                         newBusiness, requestedCategoryIds, dto.Services, savedImagePaths);
 
+                    await AutoAssignFreePlanAsync(id);
+
                     return StatusCode(StatusCodes.Status201Created,
                         ApiResponseDto<object>.Ok(new { BusinessId = id }, "Business created successfully and is pending approval."));
                 }
@@ -281,7 +320,7 @@ namespace Connect_Guru.Controllers
             }
         }
 
-        [HttpPut("my")]
+        [HttpPatch("my")]
         [Authorize(Roles = "Business")]
         [Consumes("multipart/form-data")]
         public async Task<IActionResult> UpdateMyBusiness([FromForm] UpdateBusinessRequestDto dto)

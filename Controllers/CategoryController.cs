@@ -166,9 +166,9 @@ namespace Connect_Guru.Controllers
         }
 
         // ──────────────────────────────────────────────
-        // PUT /api/categories/{id}
+        // PATCH /api/categories/{id}
         // ──────────────────────────────────────────────
-        [HttpPut("{id}")]
+        [HttpPatch("{id}")]
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> UpdateCategory(int id, [FromForm] UpdateCategoryRequestDto dto)
         {

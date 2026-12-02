@@ -1,3 +1,4 @@
+using Connect_Guru.Configuration;
 using Connect_Guru.Repositories;
 using Connect_Guru.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -24,6 +25,24 @@ builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<CategoryRepository>();
 builder.Services.AddScoped<BusinessRepository>();
 builder.Services.AddScoped<DemandRepository>();
+builder.Services.AddScoped<DemandResponseRepository>();
+builder.Services.AddScoped<PlanRepository>();
+builder.Services.AddScoped<SubscriptionRepository>();
+builder.Services.AddScoped<PaymentRepository>();
+
+// ──────────────────────────────────────────────────────────────────
+// 3b. Razorpay -- strongly-typed config + typed HttpClient
+// ──────────────────────────────────────────────────────────────────
+builder.Services.Configure<RazorpaySettings>(builder.Configuration.GetSection("Razorpay"));
+builder.Services.AddHttpClient<RazorpayService>();
+
+// ──────────────────────────────────────────────────────────────────
+// 3c. Phone OTP registration/login -- strongly-typed config, in-memory OTP cache, typed HttpClient
+// ──────────────────────────────────────────────────────────────────
+builder.Services.AddMemoryCache();
+builder.Services.Configure<SmsSettings>(builder.Configuration.GetSection("ArihantSms"));
+builder.Services.AddScoped<SmsService>();
+builder.Services.AddSingleton<OtpService>();
 
 // ──────────────────────────────────────────────────────────────────
 // 4. JWT Authentication

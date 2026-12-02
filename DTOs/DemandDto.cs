@@ -19,5 +19,17 @@ namespace Connect_Guru.DTOs
         public DateTime UpdatedAt { get; set; }
 
         public CategoryDto? Category { get; set; }
+
+        /// <summary>
+        /// True when the viewing business is on the Free tier -- all fields except Title/Status/Category
+        /// are blanked out. Full details only load for a business with an Active paid (Pro) subscription.
+        /// </summary>
+        public bool DetailsLocked { get; set; }
+
+        /// <summary>
+        /// Number of distinct businesses that have viewed this demand. Only populated on the User-owner's
+        /// own view of their demand (GetMyDemands/GetDemandById) -- 0 elsewhere.
+        /// </summary>
+        public int ViewCount { get; set; }
     }
 }
