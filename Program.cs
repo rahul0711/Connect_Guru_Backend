@@ -1,6 +1,8 @@
 using Connect_Guru.Configuration;
 using Connect_Guru.Repositories;
 using Connect_Guru.Services;
+using Connect_Guru.Services.Loyalty;
+using Connect_Guru.Controllers.AdminPanel;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
@@ -29,6 +31,35 @@ builder.Services.AddScoped<DemandResponseRepository>();
 builder.Services.AddScoped<PlanRepository>();
 builder.Services.AddScoped<SubscriptionRepository>();
 builder.Services.AddScoped<PaymentRepository>();
+builder.Services.AddScoped<ReviewRepository>();
+builder.Services.AddScoped<EngagementRepository>();
+builder.Services.AddScoped<InquiryRepository>();
+builder.Services.AddScoped<ProductRepository>();
+builder.Services.AddScoped<NotificationRepository>();
+builder.Services.AddScoped<AdvertisementRepository>();
+builder.Services.AddScoped<DemandSocialRepository>();
+builder.Services.AddScoped<NotificationService>();
+builder.Services.AddScoped<PlanTierService>();
+builder.Services.AddScoped<BusinessDtoComposer>();
+builder.Services.AddSingleton<ImageStorageService>();
+
+// Admin web dashboard (/admin): reporting + moderation over the existing tables (no schema changes)
+builder.Services.AddSingleton<AdminSchemaInfo>();
+builder.Services.AddScoped<AdminDashboardRepository>();
+builder.Services.AddScoped<AdminManageRepository>();
+
+// Loyalty & rewards platform (Connect_Guru_Visual_Project_Brief.pdf, tables from migration 004)
+builder.Services.AddSingleton<LoyaltyDb>();
+builder.Services.AddSingleton<LoyaltySettingsService>();
+builder.Services.AddScoped<ClaimService>();
+builder.Services.AddScoped<WalletService>();
+builder.Services.AddScoped<MarketplaceService>();
+builder.Services.AddScoped<MerchantService>();
+builder.Services.AddScoped<SupportService>();
+builder.Services.AddScoped<DeviceService>();
+builder.Services.AddScoped<LoyaltyAdminService>();
+builder.Services.AddScoped<LoyaltyJobs>();
+builder.Services.AddHostedService<LoyaltyBackgroundService>();
 
 // ──────────────────────────────────────────────────────────────────
 // 3b. Razorpay -- strongly-typed config + typed HttpClient
@@ -55,6 +86,19 @@ builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
     options.DefaultChallengeScheme    = JwtBearerDefaults.AuthenticationScheme;
+})
+// Cookie login for the admin web dashboard only (/admin). The mobile API keeps using JWT (the default above).
+.AddCookie(AdminAuth.Scheme, options =>
+{
+    options.Cookie.Name         = "cg_admin";
+    options.Cookie.HttpOnly     = true;
+    options.Cookie.SameSite     = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    options.LoginPath           = "/admin/login";
+    options.LogoutPath          = "/admin/logout";
+    options.AccessDeniedPath    = "/admin/login";
+    options.ExpireTimeSpan      = TimeSpan.FromHours(12);
+    options.SlidingExpiration   = true;
 })
 .AddJwtBearer(options =>
 {

@@ -22,6 +22,7 @@ namespace Connect_Guru.Controllers
         private readonly RazorpayService _razorpayService;
         private readonly RazorpaySettings _razorpaySettings;
         private readonly ILogger<PaymentsController> _logger;
+        private readonly NotificationService _notifications;
 
         public PaymentsController(
             PaymentRepository paymentRepository,
@@ -30,7 +31,8 @@ namespace Connect_Guru.Controllers
             PlanRepository planRepository,
             RazorpayService razorpayService,
             IOptions<RazorpaySettings> razorpaySettings,
-            ILogger<PaymentsController> logger)
+            ILogger<PaymentsController> logger,
+            NotificationService notifications)
         {
             _paymentRepository      = paymentRepository;
             _subscriptionRepository = subscriptionRepository;
@@ -39,6 +41,7 @@ namespace Connect_Guru.Controllers
             _razorpayService        = razorpayService;
             _razorpaySettings       = razorpaySettings.Value;
             _logger                  = logger;
+            _notifications          = notifications;
         }
 
         private int GetUserIdFromToken()
@@ -129,6 +132,10 @@ namespace Connect_Guru.Controllers
 
                 var updatedPayment = await _paymentRepository.GetPaymentByIdAsync(payment.PaymentId);
 
+                await _notifications.NotifyAsync(ownerId, "Payment successful 🎉",
+                    $"Your payment of ₹{updatedPayment!.Amount:0.##} was received and your plan is now active.",
+                    NotificationService.Types.Payment, "Payment", updatedPayment.PaymentId);
+
                 return Ok(ApiResponseDto<PaymentDto>.Ok(MapToDto(updatedPayment!), "Payment verified and subscription activated successfully."));
             }
             catch (Exception ex)
@@ -152,6 +159,18 @@ namespace Connect_Guru.Controllers
 
                 var payments = await _paymentRepository.GetPaymentsByBusinessIdAsync(business.BusinessId);
                 var dtos = payments.Select(MapToDto).ToList();
+
+                // Plan name per payment (Payment -> Subscription -> Plan), loaded once per plan.
+                var subscriptions = (await _subscriptionRepository.GetSubscriptionsByBusinessIdAsync(business.BusinessId))
+                    .ToDictionary(x => x.SubscriptionId, x => x.PlanId);
+                var planNames = new Dictionary<int, string?>();
+                foreach (var dto in dtos)
+                {
+                    if (!subscriptions.TryGetValue(dto.SubscriptionId, out var planId)) continue;
+                    if (!planNames.TryGetValue(planId, out var name))
+                        planNames[planId] = name = (await _planRepository.GetPlanByIdAsync(planId))?.PlanName;
+                    dto.PlanName = name;
+                }
 
                 return Ok(ApiResponseDto<List<PaymentDto>>.Ok(dtos));
             }

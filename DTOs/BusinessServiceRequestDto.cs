@@ -15,5 +15,8 @@ namespace Connect_Guru.DTOs
         public string ServiceName { get; set; } = string.Empty;
 
         public string? Description { get; set; }
+
+        [Range(typeof(decimal), "0", "99999999", ErrorMessage = "Price cannot be negative.")]
+        public decimal? Price { get; set; }
     }
 }

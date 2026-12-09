@@ -34,6 +34,29 @@ namespace Connect_Guru.DTOs
 
         public string? Description { get; set; }
 
+        [MaxLength(300)]
+        [DisplayFormat(ConvertEmptyStringToNull = false)] // "" = clear the value, omitted = keep it
+        public string? Website { get; set; }
+
+        [MaxLength(20)]
+        [DisplayFormat(ConvertEmptyStringToNull = false)] // "" = clear the value, omitted = keep it
+        public string? WhatsAppNumber { get; set; }
+
+        /// <summary>"HH:mm" 24-hour, e.g. "09:00".</summary>
+        [RegularExpression(@"^([01]\d|2[0-3]):[0-5]\d$", ErrorMessage = "OpeningTime must be HH:mm (24-hour).")]
+        [DisplayFormat(ConvertEmptyStringToNull = false)] // "" = clear the value, omitted = keep it
+        public string? OpeningTime { get; set; }
+
+        /// <summary>"HH:mm" 24-hour, e.g. "19:00".</summary>
+        [RegularExpression(@"^([01]\d|2[0-3]):[0-5]\d$", ErrorMessage = "ClosingTime must be HH:mm (24-hour).")]
+        [DisplayFormat(ConvertEmptyStringToNull = false)] // "" = clear the value, omitted = keep it
+        public string? ClosingTime { get; set; }
+
+        /// <summary>Comma-separated day codes: Mon,Tue,Wed,Thu,Fri,Sat,Sun.</summary>
+        [RegularExpression(@"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(,(Mon|Tue|Wed|Thu|Fri|Sat|Sun))*$", ErrorMessage = "WorkingDays must be comma-separated day codes like Mon,Tue,Wed.")]
+        [DisplayFormat(ConvertEmptyStringToNull = false)] // "" = clear the value, omitted = keep it
+        public string? WorkingDays { get; set; }
+
         /// <summary>Null = leave categories unchanged. Non-null = replace the full category set (must be non-empty).</summary>
         public List<int>? CategoryIds { get; set; }
 

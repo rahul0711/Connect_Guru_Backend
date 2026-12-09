@@ -1,6 +1,7 @@
 using Connect_Guru.DTOs;
 using Connect_Guru.Models;
 using Connect_Guru.Repositories;
+using Connect_Guru.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -13,39 +14,27 @@ namespace Connect_Guru.Controllers
     {
         private readonly CategoryRepository _categoryRepository;
         private readonly ILogger<CategoriesController> _logger;
-        private readonly IWebHostEnvironment _env;
+        private readonly ImageStorageService _images;
 
         public CategoriesController(
             CategoryRepository categoryRepository,
             ILogger<CategoriesController> logger,
-            IWebHostEnvironment env)
+            ImageStorageService images)
         {
             _categoryRepository = categoryRepository;
             _logger             = logger;
-            _env                = env;
+            _images             = images;
         }
 
         // ──────────────────────────────────────────────
         // HELPERS
         // ──────────────────────────────────────────────
+        /// <summary>Saves a category image via the shared validated image storage. Returns null when no file was sent.</summary>
         private async Task<string?> SaveImageAsync(IFormFile? image)
         {
             if (image == null || image.Length == 0)
                 return null;
-
-            var uploadsFolder = Path.Combine(_env.WebRootPath, "images", "categories");
-            Directory.CreateDirectory(uploadsFolder);
-
-            var uniqueFileName = Guid.NewGuid().ToString() + "_" + image.FileName;
-            var filePath = Path.Combine(uploadsFolder, uniqueFileName);
-
-            using (var fileStream = new FileStream(filePath, FileMode.Create))
-            {
-                await image.CopyToAsync(fileStream);
-            }
-
-            // Return relative path to save in DB
-            return $"/images/categories/{uniqueFileName}";
+            return await _images.SaveAsync(image, "categories");
         }
 
         // ──────────────────────────────────────────────
@@ -61,15 +50,12 @@ namespace Connect_Guru.Controllers
                 // Regular users get only active categories, Admins get all
                 var categories = await _categoryRepository.GetAllCategoriesAsync(onlyActive: !isAdmin);
 
-                var dtos = categories.Select(c => new CategoryDto
+                var counts = await _categoryRepository.GetApprovedBusinessCountsAsync();
+                var dtos = categories.Select(c =>
                 {
-                    CategoryId   = c.CategoryId,
-                    CategoryName = c.CategoryName,
-                    Description  = c.Description,
-                    ImageUrl     = c.ImageUrl,
-                    IsActive     = c.IsActive,
-                    CreatedAt    = c.CreatedAt,
-                    UpdatedAt    = c.UpdatedAt
+                    var dto = BusinessDtoComposer.MapCategory(c);
+                    dto.BusinessCount = counts.GetValueOrDefault(c.CategoryId);
+                    return dto;
                 }).ToList();
 
                 return Ok(ApiResponseDto<List<CategoryDto>>.Ok(dtos));
@@ -141,6 +127,9 @@ namespace Connect_Guru.Controllers
                 if (await _categoryRepository.CategoryNameExistsAsync(dto.CategoryName.Trim()))
                     return Conflict(ApiResponseDto.Fail("A category with this name already exists."));
 
+                if (dto.Image != null && ImageStorageService.Validate(dto.Image) is string createImageError)
+                    return BadRequest(ApiResponseDto.Fail(createImageError));
+
                 var imageUrl = await SaveImageAsync(dto.Image);
 
                 var newCategory = new Category
@@ -196,6 +185,8 @@ namespace Connect_Guru.Controllers
                 var imageUrl = existing.ImageUrl;
                 if (dto.Image != null)
                 {
+                    if (ImageStorageService.Validate(dto.Image) is string updateImageError)
+                        return BadRequest(ApiResponseDto.Fail(updateImageError));
                     imageUrl = await SaveImageAsync(dto.Image);
                 }
 
@@ -214,6 +205,9 @@ namespace Connect_Guru.Controllers
                 if (!updated)
                     return StatusCode(StatusCodes.Status500InternalServerError,
                         ApiResponseDto.Fail("Category could not be updated."));
+
+                if (imageUrl != existing.ImageUrl)
+                    _images.Delete(existing.ImageUrl);   // the old file is no longer referenced
 
                 _logger.LogInformation("Category updated: CategoryId={CategoryId}", id);
                 return Ok(ApiResponseDto.Ok("Category updated successfully."));

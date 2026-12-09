@@ -112,6 +112,16 @@ namespace Connect_Guru.Controllers
                         return Conflict(ApiResponseDto.Fail("This phone number is already in use by another account."));
                 }
 
+                // Email change: validate uniqueness. Empty string = leave unchanged.
+                if (dto.Email != null)
+                {
+                    var newEmail = dto.Email.Trim().ToLowerInvariant();
+                    if (newEmail.Length == 0)
+                        dto.Email = null;
+                    else if (newEmail != existing.Email && await _userRepository.EmailExistsAsync(newEmail, excludeUserId: userId))
+                        return Conflict(ApiResponseDto.Fail("This email is already in use by another account."));
+                }
+
                 // Handle role switching if requested (only allow switching between User and Business)
                 if (!string.IsNullOrWhiteSpace(dto.Role))
                 {

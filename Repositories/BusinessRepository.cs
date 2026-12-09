@@ -33,6 +33,11 @@ namespace Connect_Guru.Repositories
                 Latitude        = reader.IsDBNull(reader.GetOrdinal("Latitude"))        ? null : reader.GetDecimal("Latitude"),
                 Longitude       = reader.IsDBNull(reader.GetOrdinal("Longitude"))       ? null : reader.GetDecimal("Longitude"),
                 Description     = reader.IsDBNull(reader.GetOrdinal("Description"))     ? null : reader.GetString("Description"),
+                Website         = reader.IsDBNull(reader.GetOrdinal("Website"))         ? null : reader.GetString("Website"),
+                WhatsAppNumber  = reader.IsDBNull(reader.GetOrdinal("WhatsAppNumber"))  ? null : reader.GetString("WhatsAppNumber"),
+                OpeningTime     = reader.IsDBNull(reader.GetOrdinal("OpeningTime"))     ? null : reader.GetTimeSpan("OpeningTime"),
+                ClosingTime     = reader.IsDBNull(reader.GetOrdinal("ClosingTime"))     ? null : reader.GetTimeSpan("ClosingTime"),
+                WorkingDays     = reader.IsDBNull(reader.GetOrdinal("WorkingDays"))     ? null : reader.GetString("WorkingDays"),
                 Status          = reader.GetString("Status"),
                 RejectionReason = reader.IsDBNull(reader.GetOrdinal("RejectionReason")) ? null : reader.GetString("RejectionReason"),
                 ApprovedAt      = reader.IsDBNull(reader.GetOrdinal("ApprovedAt"))      ? null : reader.GetDateTime("ApprovedAt"),
@@ -236,6 +241,7 @@ namespace Connect_Guru.Repositories
                 BusinessId  = reader.GetInt32("BusinessId"),
                 ServiceName = reader.GetString("ServiceName"),
                 Description = reader.IsDBNull(reader.GetOrdinal("Description")) ? null : reader.GetString("Description"),
+                Price       = reader.IsDBNull(reader.GetOrdinal("Price"))       ? null : reader.GetDecimal("Price"),
                 IsActive    = reader.GetBoolean("IsActive"),
                 CreatedAt   = reader.GetDateTime("CreatedAt"),
                 UpdatedAt   = reader.GetDateTime("UpdatedAt"),
@@ -322,10 +328,14 @@ namespace Connect_Guru.Repositories
             const string insertBusinessSql = @"
                 INSERT INTO Businesses (
                     OwnerUserId, BusinessName, Email, PhoneNumber, Address, City, State, Country,
-                    Pincode, Latitude, Longitude, Description, Status, CreatedAt, UpdatedAt
+                    Pincode, Latitude, Longitude, Description,
+                    Website, WhatsAppNumber, OpeningTime, ClosingTime, WorkingDays,
+                    Status, CreatedAt, UpdatedAt
                 ) VALUES (
                     @OwnerUserId, @BusinessName, @Email, @PhoneNumber, @Address, @City, @State, @Country,
-                    @Pincode, @Latitude, @Longitude, @Description, @Status, NOW(), NOW()
+                    @Pincode, @Latitude, @Longitude, @Description,
+                    @Website, @WhatsAppNumber, @OpeningTime, @ClosingTime, @WorkingDays,
+                    @Status, NOW(), NOW()
                 );
                 SELECT LAST_INSERT_ID();";
 
@@ -350,6 +360,11 @@ namespace Connect_Guru.Repositories
                     cmd.Parameters.AddWithValue("@Latitude",     (object?)business.Latitude    ?? DBNull.Value);
                     cmd.Parameters.AddWithValue("@Longitude",    (object?)business.Longitude   ?? DBNull.Value);
                     cmd.Parameters.AddWithValue("@Description",  (object?)business.Description ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@Website",        (object?)business.Website        ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@WhatsAppNumber", (object?)business.WhatsAppNumber ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@OpeningTime",    (object?)business.OpeningTime    ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@ClosingTime",    (object?)business.ClosingTime    ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@WorkingDays",    (object?)business.WorkingDays    ?? DBNull.Value);
                     cmd.Parameters.AddWithValue("@Status",       business.Status);
 
                     businessId = Convert.ToInt32(await cmd.ExecuteScalarAsync());
@@ -367,12 +382,13 @@ namespace Connect_Guru.Repositories
                 foreach (var service in services)
                 {
                     const string sql = @"
-                        INSERT INTO BusinessServices (BusinessId, ServiceName, Description, IsActive, CreatedAt, UpdatedAt)
-                        VALUES (@BusinessId, @ServiceName, @Description, TRUE, NOW(), NOW())";
+                        INSERT INTO BusinessServices (BusinessId, ServiceName, Description, Price, IsActive, CreatedAt, UpdatedAt)
+                        VALUES (@BusinessId, @ServiceName, @Description, @Price, TRUE, NOW(), NOW())";
                     await using var cmd = new MySqlCommand(sql, conn, (MySqlTransaction)transaction);
                     cmd.Parameters.AddWithValue("@BusinessId",  businessId);
                     cmd.Parameters.AddWithValue("@ServiceName", service.ServiceName);
                     cmd.Parameters.AddWithValue("@Description", (object?)service.Description ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@Price",       (object?)service.Price ?? DBNull.Value);
                     await cmd.ExecuteNonQueryAsync();
                 }
 
@@ -425,6 +441,11 @@ namespace Connect_Guru.Repositories
                     Latitude     = @Latitude,
                     Longitude    = @Longitude,
                     Description  = @Description,
+                    Website        = @Website,
+                    WhatsAppNumber = @WhatsAppNumber,
+                    OpeningTime    = @OpeningTime,
+                    ClosingTime    = @ClosingTime,
+                    WorkingDays    = @WorkingDays,
                     UpdatedAt    = NOW()
                 WHERE BusinessId = @BusinessId";
 
@@ -448,6 +469,12 @@ namespace Connect_Guru.Repositories
                     cmd.Parameters.AddWithValue("@Latitude",     (object?)(dto.Latitude ?? existing.Latitude)       ?? DBNull.Value);
                     cmd.Parameters.AddWithValue("@Longitude",    (object?)(dto.Longitude ?? existing.Longitude)     ?? DBNull.Value);
                     cmd.Parameters.AddWithValue("@Description",  (object?)(dto.Description ?? existing.Description) ?? DBNull.Value);
+                    // For the optional profile extras: null = keep, "" = clear.
+                    cmd.Parameters.AddWithValue("@Website",        (object?)KeepOrClear(dto.Website, existing.Website) ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@WhatsAppNumber", (object?)KeepOrClear(dto.WhatsAppNumber, existing.WhatsAppNumber) ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@OpeningTime",    (object?)KeepOrClearTime(dto.OpeningTime, existing.OpeningTime) ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@ClosingTime",    (object?)KeepOrClearTime(dto.ClosingTime, existing.ClosingTime) ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@WorkingDays",    (object?)KeepOrClear(dto.WorkingDays, existing.WorkingDays) ?? DBNull.Value);
                     await cmd.ExecuteNonQueryAsync();
                 }
 
@@ -503,11 +530,13 @@ namespace Connect_Guru.Repositories
                                 UPDATE BusinessServices SET
                                     ServiceName = @ServiceName,
                                     Description = @Description,
+                                    Price       = @Price,
                                     UpdatedAt   = NOW()
                                 WHERE ServiceId = @ServiceId AND BusinessId = @BusinessId";
                             await using var upd = new MySqlCommand(sql, conn, (MySqlTransaction)transaction);
                             upd.Parameters.AddWithValue("@ServiceName", service.ServiceName);
                             upd.Parameters.AddWithValue("@Description", (object?)service.Description ?? DBNull.Value);
+                            upd.Parameters.AddWithValue("@Price",       (object?)service.Price ?? DBNull.Value);
                             upd.Parameters.AddWithValue("@ServiceId",   service.ServiceId!.Value);
                             upd.Parameters.AddWithValue("@BusinessId",  businessId);
                             await upd.ExecuteNonQueryAsync();
@@ -515,12 +544,13 @@ namespace Connect_Guru.Repositories
                         else
                         {
                             const string sql = @"
-                                INSERT INTO BusinessServices (BusinessId, ServiceName, Description, IsActive, CreatedAt, UpdatedAt)
-                                VALUES (@BusinessId, @ServiceName, @Description, TRUE, NOW(), NOW())";
+                                INSERT INTO BusinessServices (BusinessId, ServiceName, Description, Price, IsActive, CreatedAt, UpdatedAt)
+                                VALUES (@BusinessId, @ServiceName, @Description, @Price, TRUE, NOW(), NOW())";
                             await using var ins = new MySqlCommand(sql, conn, (MySqlTransaction)transaction);
                             ins.Parameters.AddWithValue("@BusinessId",  businessId);
                             ins.Parameters.AddWithValue("@ServiceName", service.ServiceName);
                             ins.Parameters.AddWithValue("@Description", (object?)service.Description ?? DBNull.Value);
+                            ins.Parameters.AddWithValue("@Price",       (object?)service.Price ?? DBNull.Value);
                             await ins.ExecuteNonQueryAsync();
                         }
                     }
@@ -569,6 +599,55 @@ namespace Connect_Guru.Repositories
                 await transaction.RollbackAsync();
                 throw;
             }
+        }
+            // ────────────────────────────────────────────────────────────
+        // PROFILE EXTRAS / LOOKUPS (design features)
+        // ────────────────────────────────────────────────────────────
+
+        /// <summary>null = keep existing value, "" (or whitespace) = clear it, otherwise the trimmed new value.</summary>
+        private static string? KeepOrClear(string? incoming, string? existing)
+            => incoming == null ? existing : (string.IsNullOrWhiteSpace(incoming) ? null : incoming.Trim());
+
+        private static TimeSpan? KeepOrClearTime(string? incoming, TimeSpan? existing)
+            => incoming == null ? existing : (string.IsNullOrWhiteSpace(incoming) ? null : TimeSpan.Parse(incoming));
+
+        /// <summary>Owner FullName per OwnerUserId, for many businesses at once.</summary>
+        public async Task<Dictionary<int, string>> GetUserNamesAsync(IEnumerable<int> userIds)
+        {
+            var result = new Dictionary<int, string>();
+            var ids = userIds.Distinct().ToList();
+            if (ids.Count == 0) return result;
+            await using var conn = CreateConnection();
+            await conn.OpenAsync();
+            await using var cmd = new MySqlCommand { Connection = conn };
+            var names = ids.Select((_, i) => $"@u{i}").ToList();
+            for (int i = 0; i < ids.Count; i++) cmd.Parameters.AddWithValue(names[i], ids[i]);
+            cmd.CommandText = $"SELECT UserId, FullName FROM Users WHERE UserId IN ({string.Join(",", names)})";
+            await using var reader = (MySqlDataReader)await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) result[reader.GetInt32("UserId")] = reader.GetString("FullName");
+            return result;
+        }
+
+        /// <summary>Businesses with the given ids and status, returned in the order of <paramref name="ids"/>.</summary>
+        public async Task<List<Business>> GetBusinessesByIdsAsync(List<int> ids, string status)
+        {
+            if (ids.Count == 0) return new List<Business>();
+            var found = new Dictionary<int, Business>();
+            await using var conn = CreateConnection();
+            await conn.OpenAsync();
+            await using var cmd = new MySqlCommand { Connection = conn };
+            var names = ids.Distinct().Select((_, i) => $"@b{i}").ToList();
+            var distinct = ids.Distinct().ToList();
+            for (int i = 0; i < distinct.Count; i++) cmd.Parameters.AddWithValue(names[i], distinct[i]);
+            cmd.Parameters.AddWithValue("@Status", status);
+            cmd.CommandText = $"SELECT * FROM Businesses WHERE Status = @Status AND BusinessId IN ({string.Join(",", names)})";
+            await using var reader = (MySqlDataReader)await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                var b = MapBusiness(reader);
+                found[b.BusinessId] = b;
+            }
+            return ids.Where(found.ContainsKey).Select(id => found[id]).ToList();
         }
     }
 }

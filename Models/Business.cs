@@ -15,6 +15,12 @@ namespace Connect_Guru.Models
         public decimal? Latitude { get; set; }
         public decimal? Longitude { get; set; }
         public string? Description { get; set; }
+        public string? Website { get; set; }
+        public string? WhatsAppNumber { get; set; }
+        public TimeSpan? OpeningTime { get; set; }
+        public TimeSpan? ClosingTime { get; set; }
+        /// <summary>Comma-separated day codes, e.g. "Mon,Tue,Wed,Thu,Fri,Sat".</summary>
+        public string? WorkingDays { get; set; }
         public string Status { get; set; } = "Pending";
         public string? RejectionReason { get; set; }
         public DateTime? ApprovedAt { get; set; }

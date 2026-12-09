@@ -10,6 +10,10 @@ namespace Connect_Guru.DTOs
         public string PaymentGateway { get; set; } = string.Empty;
         public string? OrderId { get; set; }
         public string? PaymentIdFromGateway { get; set; }
+        /// <summary>Aliases of OrderId / PaymentIdFromGateway; the app reads these names.</summary>
+        public string? RazorpayOrderId => OrderId;
+        public string? RazorpayPaymentId => PaymentIdFromGateway;
+        public string? PlanName { get; set; }
         public string Status { get; set; } = string.Empty;
         public DateTime? PaidAt { get; set; }
         public DateTime CreatedAt { get; set; }

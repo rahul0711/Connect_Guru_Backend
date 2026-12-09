@@ -8,7 +8,8 @@ namespace Connect_Guru.Models
         public string PhoneNumber { get; set; } = string.Empty;
 
         /// <summary>
-        /// BCrypt hash — never serialized to API responses.
+        /// Stored password: plain text (older rows may still hold a BCrypt hash).
+        /// Never serialized to API responses. See Services/PasswordHelper.cs.
         /// </summary>
         public string PasswordHash { get; set; } = string.Empty;
 

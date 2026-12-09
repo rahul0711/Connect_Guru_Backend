@@ -41,6 +41,24 @@ namespace Connect_Guru.DTOs
 
         public string? Description { get; set; }
 
+        [MaxLength(300)]
+        public string? Website { get; set; }
+
+        [MaxLength(20)]
+        public string? WhatsAppNumber { get; set; }
+
+        /// <summary>"HH:mm" 24-hour, e.g. "09:00".</summary>
+        [RegularExpression(@"^([01]\d|2[0-3]):[0-5]\d$", ErrorMessage = "OpeningTime must be HH:mm (24-hour).")]
+        public string? OpeningTime { get; set; }
+
+        /// <summary>"HH:mm" 24-hour, e.g. "19:00".</summary>
+        [RegularExpression(@"^([01]\d|2[0-3]):[0-5]\d$", ErrorMessage = "ClosingTime must be HH:mm (24-hour).")]
+        public string? ClosingTime { get; set; }
+
+        /// <summary>Comma-separated day codes: Mon,Tue,Wed,Thu,Fri,Sat,Sun.</summary>
+        [RegularExpression(@"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(,(Mon|Tue|Wed|Thu|Fri|Sat|Sun))*$", ErrorMessage = "WorkingDays must be comma-separated day codes like Mon,Tue,Wed.")]
+        public string? WorkingDays { get; set; }
+
         [Required(ErrorMessage = "At least one CategoryId is required.")]
         [MinLength(1, ErrorMessage = "At least one CategoryId is required.")]
         public List<int> CategoryIds { get; set; } = new();

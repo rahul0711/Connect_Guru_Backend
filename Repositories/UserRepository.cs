@@ -59,13 +59,17 @@ namespace Connect_Guru.Repositories
         /// <summary>
         /// Returns true if the email is already registered.
         /// </summary>
-        public async Task<bool> EmailExistsAsync(string email)
+        public async Task<bool> EmailExistsAsync(string email, int? excludeUserId = null)
         {
-            const string sql = "SELECT COUNT(*) FROM Users WHERE Email = @Email";
+            var sql = excludeUserId.HasValue
+                ? "SELECT COUNT(*) FROM Users WHERE Email = @Email AND UserId != @ExcludeId"
+                : "SELECT COUNT(*) FROM Users WHERE Email = @Email";
             await using var conn = CreateConnection();
             await conn.OpenAsync();
             await using var cmd = new MySqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@Email", email);
+            if (excludeUserId.HasValue)
+                cmd.Parameters.AddWithValue("@ExcludeId", excludeUserId.Value);
             var count = Convert.ToInt64(await cmd.ExecuteScalarAsync());
             return count > 0;
         }
@@ -302,6 +306,7 @@ namespace Connect_Guru.Repositories
 
             // Step 2: Merge — use incoming value if provided, otherwise keep existing
             var fullName    = dto.FullName    ?? existing.FullName;
+            var email       = dto.Email != null ? dto.Email.Trim().ToLowerInvariant() : existing.Email;
             var phoneNumber = dto.PhoneNumber ?? existing.PhoneNumber;
             var address     = dto.Address     ?? existing.Address;
             var city        = dto.City        ?? existing.City;
@@ -317,6 +322,7 @@ namespace Connect_Guru.Repositories
             const string sql = @"
                 UPDATE Users SET
                     FullName    = @FullName,
+                    Email       = @Email,
                     PhoneNumber = @PhoneNumber,
                     Address     = @Address,
                     City        = @City,
@@ -335,6 +341,7 @@ namespace Connect_Guru.Repositories
             await using var cmd = new MySqlCommand(sql, conn);
 
             cmd.Parameters.AddWithValue("@FullName",     fullName);
+            cmd.Parameters.AddWithValue("@Email",        email);
             cmd.Parameters.AddWithValue("@PhoneNumber",  phoneNumber);
             cmd.Parameters.AddWithValue("@Address",      (object?)address     ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@City",         (object?)city        ?? DBNull.Value);
@@ -349,6 +356,21 @@ namespace Connect_Guru.Repositories
 
             var rows = await cmd.ExecuteNonQueryAsync();
             return rows > 0;
+        }
+            // ──────────────────────────────────────────────
+        // PASSWORD RESET
+        // ──────────────────────────────────────────────
+
+        /// <summary>Replaces the user's stored password (plain text — see Services/PasswordHelper.cs).</summary>
+        public async Task<bool> UpdatePasswordHashAsync(int userId, string passwordHash)
+        {
+            const string sql = "UPDATE Users SET PasswordHash = @Hash, UpdatedAt = NOW() WHERE UserId = @UserId";
+            await using var conn = CreateConnection();
+            await conn.OpenAsync();
+            await using var cmd = new MySqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@Hash", passwordHash);
+            cmd.Parameters.AddWithValue("@UserId", userId);
+            return await cmd.ExecuteNonQueryAsync() > 0;
         }
     }
 }

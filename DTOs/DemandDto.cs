@@ -7,6 +7,7 @@ namespace Connect_Guru.DTOs
         public int CategoryId { get; set; }
         public string Title { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
+        public decimal? Budget { get; set; }
         public string Address { get; set; } = string.Empty;
         public string City { get; set; } = string.Empty;
         public string State { get; set; } = string.Empty;
@@ -31,5 +32,16 @@ namespace Connect_Guru.DTOs
         /// own view of their demand (GetMyDemands/GetDemandById) -- 0 elsewhere.
         /// </summary>
         public int ViewCount { get; set; }
+
+        /// <summary>Number of business responses received ("2 Inquiries").</summary>
+        public int InquiriesCount { get; set; }
+        /// <summary>Poster's display name / city for the feed card. Blank when DetailsLocked.</summary>
+        public string? UserName { get; set; }
+        public string? UserCity { get; set; }
+        public int LikeCount { get; set; }
+        public int CommentCount { get; set; }
+        /// <summary>Whether the calling user has liked this post.</summary>
+        public bool IsLiked { get; set; }
+        public List<DemandImageDto> Images { get; set; } = new();
     }
 }

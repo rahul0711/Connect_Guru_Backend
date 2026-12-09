@@ -7,6 +7,8 @@ namespace Connect_Guru.DTOs
         public int PlanId { get; set; }
         public string PlanName { get; set; } = string.Empty;
         public decimal PlanPrice { get; set; }
+        /// <summary>Same as PlanPrice; the app reads "price".</summary>
+        public decimal Price => PlanPrice;
         public DateTime StartDate { get; set; }
         public DateTime EndDate { get; set; }
         public string Status { get; set; } = string.Empty;

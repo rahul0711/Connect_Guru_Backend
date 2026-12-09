@@ -14,6 +14,9 @@ namespace Connect_Guru.DTOs
         [Required(ErrorMessage = "Description is required.")]
         public string Description { get; set; } = string.Empty;
 
+        [Range(typeof(decimal), "0", "9999999999", ErrorMessage = "Budget cannot be negative.")]
+        public decimal? Budget { get; set; }
+
         [Required(ErrorMessage = "Address is required.")]
         [MaxLength(500)]
         public string Address { get; set; } = string.Empty;

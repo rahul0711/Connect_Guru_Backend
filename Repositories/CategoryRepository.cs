@@ -187,5 +187,22 @@ namespace Connect_Guru.Repositories
                 throw new InvalidOperationException("Cannot delete category because it is in use by other records.", ex);
             }
         }
+            /// <summary>Approved-business count per CategoryId (for "1250+ Businesses" on All Categories).</summary>
+        public async Task<Dictionary<int, int>> GetApprovedBusinessCountsAsync()
+        {
+            const string sql = @"
+                SELECT bc.CategoryId, COUNT(DISTINCT bc.BusinessId) AS Cnt
+                FROM BusinessCategories bc
+                INNER JOIN Businesses b ON b.BusinessId = bc.BusinessId AND b.Status = 'Approved'
+                GROUP BY bc.CategoryId";
+            var result = new Dictionary<int, int>();
+            await using var conn = CreateConnection();
+            await conn.OpenAsync();
+            await using var cmd = new MySqlCommand(sql, conn);
+            await using var reader = (MySqlDataReader)await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+                result[reader.GetInt32("CategoryId")] = reader.GetInt32("Cnt");
+            return result;
+        }
     }
 }

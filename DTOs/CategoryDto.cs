@@ -9,5 +9,8 @@ namespace Connect_Guru.DTOs
         public bool IsActive { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
+
+        /// <summary>Number of Approved businesses listed under this category ("1250+ Businesses").</summary>
+        public int BusinessCount { get; set; }
     }
 }

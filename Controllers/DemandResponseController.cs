@@ -1,6 +1,7 @@
 using Connect_Guru.DTOs;
 using Connect_Guru.Models;
 using Connect_Guru.Repositories;
+using Connect_Guru.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -19,6 +20,8 @@ namespace Connect_Guru.Controllers
         private readonly SubscriptionRepository _subscriptionRepository;
         private readonly PlanRepository _planRepository;
         private readonly ILogger<DemandResponsesController> _logger;
+        private readonly DemandSocialRepository _socialRepository;
+        private readonly NotificationService _notifications;
 
         public DemandResponsesController(
             DemandResponseRepository demandResponseRepository,
@@ -27,7 +30,9 @@ namespace Connect_Guru.Controllers
             CategoryRepository categoryRepository,
             SubscriptionRepository subscriptionRepository,
             PlanRepository planRepository,
-            ILogger<DemandResponsesController> logger)
+            ILogger<DemandResponsesController> logger,
+            DemandSocialRepository socialRepository,
+            NotificationService notifications)
         {
             _demandResponseRepository = demandResponseRepository;
             _demandRepository         = demandRepository;
@@ -36,6 +41,8 @@ namespace Connect_Guru.Controllers
             _subscriptionRepository   = subscriptionRepository;
             _planRepository           = planRepository;
             _logger                    = logger;
+            _socialRepository          = socialRepository;
+            _notifications             = notifications;
         }
 
         private int GetUserIdFromToken()
@@ -63,8 +70,21 @@ namespace Connect_Guru.Controllers
         private async Task<DemandDto> ComposeDemandDtoAsync(Demand demand)
         {
             var category = await _categoryRepository.GetCategoryByIdAsync(demand.CategoryId);
+            var extras = (await _socialRepository.GetExtrasAsync(new[] { demand.DemandId }, null))[demand.DemandId];
             return new DemandDto
             {
+                Budget         = demand.Budget,
+                InquiriesCount = extras.InquiriesCount,
+                LikeCount      = extras.LikeCount,
+                CommentCount   = extras.CommentCount,
+                UserName       = extras.UserName,
+                UserCity       = extras.UserCity,
+                Images         = extras.Images.Select(i => new DemandImageDto
+                {
+                    DemandImageId = i.DemandImageId,
+                    ImageUrl      = i.ImageUrl,
+                    DisplayOrder  = i.DisplayOrder
+                }).ToList(),
                 DemandId    = demand.DemandId,
                 UserId      = demand.UserId,
                 CategoryId  = demand.CategoryId,
@@ -134,6 +154,8 @@ namespace Connect_Guru.Controllers
                 CreatedAt     = dto.CreatedAt,
                 UpdatedAt     = dto.UpdatedAt,
                 Category      = dto.Category,
+                InquiriesCount = dto.InquiriesCount,
+                ViewCount     = dto.ViewCount,
                 DetailsLocked = true
             };
         }
@@ -148,7 +170,8 @@ namespace Connect_Guru.Controllers
                 PhoneNumber  = b.PhoneNumber,
                 City         = b.City,
                 State        = b.State,
-                Status       = b.Status
+                Status       = b.Status,
+                Description  = b.Description
             };
         }
 
@@ -286,6 +309,10 @@ namespace Connect_Guru.Controllers
                 };
 
                 var id = await _demandResponseRepository.CreateResponseAsync(newResponse);
+
+                await _notifications.NotifyAsync(demand.UserId, "New response to your requirement",
+                    $"{business.BusinessName} responded to \"{demand.Title}\".",
+                    NotificationService.Types.DemandResponse, "Demand", demand.DemandId);
 
                 return StatusCode(StatusCodes.Status201Created,
                     ApiResponseDto<object>.Ok(new { ResponseId = id }, "Response submitted successfully."));
@@ -462,6 +489,19 @@ namespace Connect_Guru.Controllers
                 if (!updated)
                     return StatusCode(StatusCodes.Status500InternalServerError,
                         ApiResponseDto.Fail("Failed to update response."));
+
+                var respondingBusiness = await _businessRepository.GetBusinessByIdAsync(response.BusinessId);
+                if (respondingBusiness != null)
+                {
+                    var accepted = targetStatus == "Accepted";
+                    await _notifications.NotifyAsync(respondingBusiness.OwnerUserId,
+                        accepted ? "Your response was accepted ✅" : "Your response was declined",
+                        accepted
+                            ? $"The customer accepted your response to \"{demand.Title}\". Contact them to proceed."
+                            : $"The customer declined your response to \"{demand.Title}\".",
+                        accepted ? NotificationService.Types.ResponseAccepted : NotificationService.Types.ResponseRejected,
+                        "Demand", demand.DemandId);
+                }
 
                 return Ok(ApiResponseDto.Ok($"Response {targetStatus.ToLowerInvariant()} successfully."));
             }

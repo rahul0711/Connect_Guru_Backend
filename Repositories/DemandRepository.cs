@@ -25,6 +25,7 @@ namespace Connect_Guru.Repositories
                 CategoryId  = reader.GetInt32("CategoryId"),
                 Title       = reader.GetString("Title"),
                 Description = reader.GetString("Description"),
+                Budget      = reader.IsDBNull(reader.GetOrdinal("Budget")) ? null : reader.GetDecimal("Budget"),
                 Address     = reader.GetString("Address"),
                 City        = reader.GetString("City"),
                 State       = reader.GetString("State"),
@@ -42,10 +43,10 @@ namespace Connect_Guru.Repositories
         {
             const string sql = @"
                 INSERT INTO Demands (
-                    UserId, CategoryId, Title, Description, Address, City, State, Country,
+                    UserId, CategoryId, Title, Description, Budget, Address, City, State, Country,
                     Pincode, Latitude, Longitude, Status, CreatedAt, UpdatedAt
                 ) VALUES (
-                    @UserId, @CategoryId, @Title, @Description, @Address, @City, @State, @Country,
+                    @UserId, @CategoryId, @Title, @Description, @Budget, @Address, @City, @State, @Country,
                     @Pincode, @Latitude, @Longitude, @Status, NOW(), NOW()
                 );
                 SELECT LAST_INSERT_ID();";
@@ -58,6 +59,7 @@ namespace Connect_Guru.Repositories
             cmd.Parameters.AddWithValue("@CategoryId",  demand.CategoryId);
             cmd.Parameters.AddWithValue("@Title",       demand.Title);
             cmd.Parameters.AddWithValue("@Description", demand.Description);
+            cmd.Parameters.AddWithValue("@Budget",      (object?)demand.Budget ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@Address",     demand.Address);
             cmd.Parameters.AddWithValue("@City",        demand.City);
             cmd.Parameters.AddWithValue("@State",       demand.State);
@@ -196,6 +198,7 @@ namespace Connect_Guru.Repositories
                     CategoryId  = @CategoryId,
                     Title       = @Title,
                     Description = @Description,
+                    Budget      = @Budget,
                     Address     = @Address,
                     City        = @City,
                     State       = @State,
@@ -214,6 +217,7 @@ namespace Connect_Guru.Repositories
             cmd.Parameters.AddWithValue("@CategoryId",  dto.CategoryId  ?? existing.CategoryId);
             cmd.Parameters.AddWithValue("@Title",       dto.Title       ?? existing.Title);
             cmd.Parameters.AddWithValue("@Description", dto.Description ?? existing.Description);
+            cmd.Parameters.AddWithValue("@Budget",      dto.ClearBudget ? DBNull.Value : (object?)(dto.Budget ?? existing.Budget) ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@Address",     dto.Address     ?? existing.Address);
             cmd.Parameters.AddWithValue("@City",        dto.City        ?? existing.City);
             cmd.Parameters.AddWithValue("@State",       dto.State       ?? existing.State);

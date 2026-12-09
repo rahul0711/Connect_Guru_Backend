@@ -65,8 +65,8 @@ namespace Connect_Guru.Controllers
                 if (await _userRepository.PhoneExistsAsync(dto.PhoneNumber.Trim()))
                     return Conflict(ApiResponseDto.Fail("An account with this phone number already exists."));
 
-                // Hash the password using BCrypt
-                var passwordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password);
+                // Passwords are stored as plain text (see Services/PasswordHelper.cs)
+                var passwordHash = PasswordHelper.ToStored(dto.Password);
 
                 var newUser = new User
                 {
@@ -152,9 +152,16 @@ namespace Connect_Guru.Controllers
                 if (user == null)
                     return Unauthorized(ApiResponseDto.Fail("Invalid email or password."));
 
-                // Verify BCrypt hash
-                if (!BCrypt.Net.BCrypt.Verify(dto.Password, user.PasswordHash))
+                // Verify password (plain text, or a legacy BCrypt hash from older accounts)
+                if (!PasswordHelper.Verify(dto.Password, user.PasswordHash))
                     return Unauthorized(ApiResponseDto.Fail("Invalid email or password."));
+
+                // Older accounts still hold a BCrypt hash: re-save the password as plain text.
+                if (PasswordHelper.IsLegacyHash(user.PasswordHash))
+                {
+                    try { await _userRepository.UpdatePasswordHashAsync(user.UserId, PasswordHelper.ToStored(dto.Password)); }
+                    catch (Exception upgradeEx) { _logger.LogWarning(upgradeEx, "Could not convert legacy password for UserId={UserId}.", user.UserId); }
+                }
 
                 // Block inactive accounts
                 if (!string.Equals(user.Status, "Active", StringComparison.OrdinalIgnoreCase))
@@ -262,9 +269,9 @@ namespace Connect_Guru.Controllers
                 if (!string.IsNullOrEmpty(emailValue) && await _userRepository.EmailExistsAsync(emailValue))
                     return Conflict(ApiResponseDto.Fail("An account with this email already exists."));
 
-                // OTP-registered accounts never log in with a password -- this hash is random,
+                // OTP-registered accounts never log in with a password -- this value is random,
                 // never told to anyone, and only exists to satisfy the NOT NULL column.
-                var placeholderPasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N"));
+                var placeholderPasswordHash = PasswordHelper.RandomPlaceholder();
 
                 var newUser = new User
                 {
@@ -341,8 +348,8 @@ namespace Connect_Guru.Controllers
                 if (user == null)
                 {
                     // First time this number has ever verified an OTP -- auto-provision a bare account.
-                    // OTP accounts never use password login, so this hash is random and never disclosed.
-                    var placeholderPasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N"));
+                    // OTP accounts never use password login, so this value is random and never disclosed.
+                    var placeholderPasswordHash = PasswordHelper.RandomPlaceholder();
 
                     var newUser = new User
                     {
@@ -389,6 +396,86 @@ namespace Connect_Guru.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error during OTP login.");
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponseDto.Fail("An unexpected error occurred. Please try again."));
+            }
+        }
+            // ──────────────────────────────────────────────
+        // POST /api/auth/forgot-password  +  /reset-password
+        // ──────────────────────────────────────────────
+
+        /// <summary>
+        /// Step 1 of "Forgot Password": sends an OTP to the registered mobile number.
+        /// Always answers with the same message whether or not the number is registered,
+        /// so this endpoint can't be used to discover which numbers have accounts.
+        /// </summary>
+        [HttpPost("forgot-password")]
+        public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequestDto dto)
+        {
+            if (!ModelState.IsValid)
+            {
+                var errors = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage);
+                return BadRequest(ApiResponseDto<object>.Fail(string.Join(" | ", errors)));
+            }
+
+            const string genericMessage = "If this number is registered, an OTP has been sent.";
+            try
+            {
+                var mobileNumber = dto.MobileNumber.Trim();
+                var user = await _userRepository.GetUserByEmailOrPhoneAsync(mobileNumber);
+                if (user == null || user.PhoneNumber != mobileNumber)
+                    return Ok(ApiResponseDto.Ok(genericMessage));
+
+                var otp = _otpService.GenerateAndStore(mobileNumber, "reset");
+                try
+                {
+                    await _smsService.SendOtpAsync(mobileNumber, otp);
+                    _logger.LogInformation("Password-reset OTP sent for UserId={UserId}.", user.UserId);
+                }
+                catch (Exception smsEx)
+                {
+                    // Same answer as for unknown numbers, so an SMS outage can't reveal which numbers are registered.
+                    _logger.LogError(smsEx, "Could not send password-reset OTP for UserId={UserId}.", user.UserId);
+                }
+                return Ok(ApiResponseDto.Ok(genericMessage));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error during forgot-password.");
+                return Ok(ApiResponseDto.Ok(genericMessage));
+            }
+        }
+
+        /// <summary>Step 2: verify the OTP and set a new password (min 8 characters).</summary>
+        [HttpPost("reset-password")]
+        public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequestDto dto)
+        {
+            if (!ModelState.IsValid)
+            {
+                var errors = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage);
+                return BadRequest(ApiResponseDto<object>.Fail(string.Join(" | ", errors)));
+            }
+
+            try
+            {
+                var mobileNumber = dto.MobileNumber.Trim();
+                if (!_otpService.VerifyAndConsume(mobileNumber, dto.Otp.Trim(), "reset"))
+                    return BadRequest(ApiResponseDto.Fail("Invalid or expired OTP."));
+
+                var user = await _userRepository.GetUserByEmailOrPhoneAsync(mobileNumber);
+                if (user == null || user.PhoneNumber != mobileNumber)
+                    return BadRequest(ApiResponseDto.Fail("Invalid or expired OTP."));
+
+                if (!string.Equals(user.Status, "Active", StringComparison.OrdinalIgnoreCase))
+                    return Unauthorized(ApiResponseDto.Fail("Your account is not active. Please contact support."));
+
+                await _userRepository.UpdatePasswordHashAsync(user.UserId, PasswordHelper.ToStored(dto.NewPassword));
+                _logger.LogInformation("Password reset for UserId={UserId}.", user.UserId);
+                return Ok(ApiResponseDto.Ok("Password updated. You can now log in with your new password."));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error resetting password.");
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     ApiResponseDto.Fail("An unexpected error occurred. Please try again."));
             }

@@ -15,6 +15,12 @@ namespace Connect_Guru.DTOs
 
         public string? Description { get; set; }
 
+        [Range(typeof(decimal), "0", "9999999999", ErrorMessage = "Budget cannot be negative.")]
+        public decimal? Budget { get; set; }
+
+        /// <summary>True removes the budget ("open budget"). Budget = null alone keeps the current value.</summary>
+        public bool ClearBudget { get; set; }
+
         [MaxLength(500)]
         public string? Address { get; set; }
 
