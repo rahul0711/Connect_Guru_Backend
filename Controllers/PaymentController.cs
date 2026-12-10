@@ -187,7 +187,7 @@ namespace Connect_Guru.Controllers
         // ────────────────────────────────────────────────────────────
 
         [HttpGet("/api/admin/payments")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> GetAllPaymentsForAdmin()
         {
             try

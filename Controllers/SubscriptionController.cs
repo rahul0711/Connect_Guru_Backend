@@ -241,7 +241,7 @@ namespace Connect_Guru.Controllers
         // ────────────────────────────────────────────────────────────
 
         [HttpGet("/api/admin/subscriptions")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> GetAllSubscriptionsForAdmin()
         {
             try

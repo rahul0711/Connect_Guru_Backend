@@ -1,4 +1,5 @@
 using Connect_Guru.Repositories;
+using Connect_Guru.Services;
 using Connect_Guru.Services.Loyalty;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,7 +13,7 @@ namespace Connect_Guru.Controllers.AdminPanel
         [HttpPost("customers/{id:int}/edit")]
         public Task<IActionResult> CustomerEdit(int id, AdminUserEdit form) => Do(async () =>
         {
-            await Svc<AdminManageRepository>().UpdateUserAsync(id, form, AdminId, Ip);
+            await Svc<AdminManageRepository>().UpdateUserAsync(id, form, AdminId, Ip, User.IsInRole(AdminRoles.SuperAdmin));
             return "Profile saved.";
         }, $"/admin/customers/{id}");
 
@@ -21,6 +22,14 @@ namespace Connect_Guru.Controllers.AdminPanel
         {
             try
             {
+                // an area admin may not wipe out a company that sits in another admin's city
+                var scope = Svc<AdminScope>();
+                await scope.EnsureAsync();
+                if (scope.IsLimited)
+                    foreach (var (bid, bname) in await Svc<AdminManageRepository>().OwnedBusinessesAsync(id))
+                        if (!await scope.CanSeeBusinessAsync(bid))
+                            throw LoyaltyException.BadRequest($"This person owns “{bname}”, which is outside your area. Ask the Super Admin to delete this account.");
+
                 var name = await Svc<AdminManageRepository>().DeleteUserAsync(id, AdminId, Ip);
                 Flash($"“{name}” and everything linked to the account was deleted.");
                 return Redirect("/admin/customers");
@@ -69,6 +78,24 @@ namespace Connect_Guru.Controllers.AdminPanel
             }
             return Redirect($"/admin/companies/{id}");
         }
+
+        // ═══════════════════════ admins & areas (SuperAdmin only — see AdminAreaGuard) ═══════════════════════
+
+        [HttpGet("admins")]
+        public async Task<IActionResult> Admins()
+        {
+            var repo = Svc<AdminManageRepository>();
+            ViewBag.KnownCities = await repo.KnownCitiesAsync();
+            return View(await repo.AdminsAsync());
+        }
+
+        [HttpPost("admins/{userId:int}/areas")]
+        public Task<IActionResult> AdminAreas(int userId, string? cities) => Do(async () =>
+        {
+            var list = (cities ?? "").Split(new[] { '\n', '\r', ',' }, StringSplitOptions.RemoveEmptyEntries);
+            await Svc<AdminManageRepository>().SetAdminCitiesAsync(userId, list, AdminId, Ip);
+            return "Area saved. The admin sees the new area from their next page load.";
+        }, "/admin/admins");
 
         // ═══════════════════════ reward points ═══════════════════════
 

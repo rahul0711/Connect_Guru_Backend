@@ -309,12 +309,18 @@
             </div>
             <div><label class="lbl" for="e-role">Role</label>
                 <select class="input" id="e-role" name="Role">
-                    @foreach (var rOpt in new[] { "User", "Business", "Admin" })
+                    @{
+                        var canGrantAdmin = User.IsInRole(Connect_Guru.Services.AdminRoles.SuperAdmin);
+                        var curIsAdmin = Connect_Guru.Services.AdminRoles.IsAdminLike(u.Role);
+                        var roleOpts = canGrantAdmin ? new[] { "User", "Business", "Admin", "SuperAdmin" }
+                                     : curIsAdmin ? new[] { u.Role } : new[] { "User", "Business" };
+                    }
+                    @foreach (var rOpt in roleOpts)
                     {
-                        <option value="@rOpt" selected="@(u.Role == rOpt)">@AdminUi.RoleLabel(rOpt)</option>
+                        <option value="@rOpt" selected="@(string.Equals(u.Role.Replace(" ", ""), rOpt.Replace(" ", ""), StringComparison.OrdinalIgnoreCase))">@AdminUi.RoleLabel(rOpt)</option>
                     }
                 </select>
-                <div class="hint">Admin gives full access to this panel.</div>
+                <div class="hint">@(canGrantAdmin ? "Admin = manages only the cities you give them (Admins & areas page). Super Admin = full access everywhere." : "Only the Super Admin can give admin access.")</div>
             </div>
         </div>
         <div class="m-foot">

@@ -1,0 +1,67 @@
+@model List<Connect_Guru.Repositories.AdminManageRepository.AdminWithArea>
+@{
+    ViewBag.Title = "Admins & areas";
+    var known = ViewBag.KnownCities as List<string> ?? new();
+}
+<div class="page-head">
+    <div>
+        <div class="eyebrow">People</div>
+        <h1 class="h1">Admins &amp; <em>areas</em></h1>
+        <p class="lede">Each Admin sees and manages only the customers and companies in the cities you give them here. The Super Admin sees everything.
+            To make someone an Admin, open their profile in <a href="/admin/customers">Customers</a> → Edit → Role.</p>
+    </div>
+</div>
+
+@if (Model.Count == 0)
+{
+    <div class="card"><partial name="_Empty" model="@(("i-key", "No admins yet", "Give someone the Admin role from their customer profile."))" /></div>
+}
+else
+{
+    <div class="stack">
+        @foreach (var a in Model)
+        {
+            var super = Connect_Guru.Services.AdminRoles.IsSuper(a.Role);
+            <section class="card card-pad">
+                <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+                    <span class="av round" style="--h:@AdminUi.Hue(a.UserId)">@AdminUi.Initials(a.Name)</span>
+                    <div style="min-width:0;flex:1">
+                        <a href="/admin/customers/@a.UserId"><b>@a.Name</b></a>
+                        <div class="muted mono" style="font-size:12.5px">@a.Phone · #@a.UserId</div>
+                    </div>
+                    @if (super) { <span class="pill pro">Super Admin</span> } else { <span class="pill plain">Admin</span> }
+                    @AdminUi.Pill(a.Status)
+                </div>
+                @if (super)
+                {
+                    <p class="muted" style="margin:0">Full access to every city — no area needed.</p>
+                }
+                else
+                {
+                    <form method="post" asp-antiforgery="true" action="/admin/admins/@a.UserId/areas" class="form">
+                        <div>
+                            <label class="lbl" for="c-@a.UserId">Cities this admin looks after (one per line or comma-separated)</label>
+                            <textarea class="input" id="c-@a.UserId" name="cities" rows="3" style="width:100%" placeholder="e.g. Pune">@string.Join("\n", a.Cities)</textarea>
+                            <div class="hint">
+                                @if (a.Cities.Count == 0) { <b style="color:var(--bad, #c0392b)">No area yet — this admin currently sees nothing.</b> }
+                                The city must be spelled the same way as in customer / company profiles (case does not matter).
+                            </div>
+                        </div>
+                        <div><button class="btn accent" type="submit">Save area</button></div>
+                    </form>
+                }
+            </section>
+        }
+    </div>
+}
+
+@if (known.Count > 0)
+{
+    <section class="card card-pad" style="margin-top:18px">
+        <h2 class="h2" style="margin-bottom:8px">Cities already in the app</h2>
+        <p class="muted" style="margin:0 0 8px">Copy from here so the spelling matches exactly.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+            @foreach (var c in known) { <span class="pill plain">@c</span> }
+        </div>
+    </section>
+}

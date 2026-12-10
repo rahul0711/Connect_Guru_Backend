@@ -14,9 +14,11 @@ namespace Connect_Guru.Services.Loyalty
 
         private readonly LoyaltyDb _db;
         private readonly NotificationService _notify;
+        private readonly AdminScope? _scope;
 
-        public SupportService(LoyaltyDb db, NotificationService notify)
+        public SupportService(LoyaltyDb db, NotificationService notify, AdminScope? scope = null)
         {
+            _scope = scope;
             _db = db; _notify = notify;
         }
 
@@ -153,8 +155,10 @@ namespace Connect_Guru.Services.Loyalty
 
         public async Task<(List<SupportTicket> Items, int Total, Dictionary<string, int> Counts)> AdminListAsync(string? status, string? q, int page, int pageSize)
         {
+            if (_scope != null) await _scope.EnsureAsync();
+            var area = _scope?.Usr("k.UserId") ?? "1=1";
             await using var conn = await _db.OpenAsync();
-            var where = " WHERE 1=1";
+            var where = " WHERE " + area;
             var ps = new List<(string, object?)>();
             if (!string.IsNullOrEmpty(status)) { where += " AND k.Status = @S"; ps.Add(("@S", status)); }
             if (!string.IsNullOrWhiteSpace(q)) { where += " AND (k.Subject LIKE @Q OR k.TicketRef LIKE @Q OR u.FullName LIKE @Q OR u.PhoneNumber LIKE @Q)"; ps.Add(("@Q", Like(q))); }
@@ -162,7 +166,7 @@ namespace Connect_Guru.Services.Loyalty
             var items = await ListAsync(conn, null, TicketSelect + where +
                 $" ORDER BY FIELD(k.Status,'Open','InProgress','Resolved','Closed'), FIELD(k.Priority,'High','Normal','Low'), k.UpdatedAt DESC LIMIT {pageSize} OFFSET {(page - 1) * pageSize}",
                 MapTicket, ps.ToArray());
-            var counts = (await ListAsync(conn, null, "SELECT Status, COUNT(*) AS C FROM SupportTickets GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
+            var counts = (await ListAsync(conn, null, $"SELECT k.Status, COUNT(*) AS C FROM SupportTickets k WHERE {area} GROUP BY k.Status", r => (S(r, "Status"), I(r, "C"))))
                 .ToDictionary(x => x.Item1, x => x.Item2, StringComparer.OrdinalIgnoreCase);
             counts[""] = counts.Values.Sum();
             return (items, total, counts);

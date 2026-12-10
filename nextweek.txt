@@ -1,0 +1,47 @@
+I did a targeted pass rather than reading every file, so treat this as the top issues, not a full audit. Most of the code is in decent shape: SQL uses parameters, uploaded images are checked by their file contents, Razorpay signatures are verified on the server, the admin panel has CSRF protection, and admin login locks out after repeated failures.
+
+## Security problems (most serious first)
+
+**🔴 Critical**
+1. **Real secrets are saved in git, in [appsettings.json](appsettings.json).** This includes the MySQL user and password for a database on a public IP (120.138.7.130), the Razorpay key secret and the SMS API key. Anyone with the repo can read your whole database and send SMS from your account.
+   - **Fix:** move them to server environment variables, or to a settings file outside the repo. Then change the DB password and the SMS/Razorpay keys, and allow only your server's IP to reach MySQL on port 3306.
+2. **The JWT secret is still `"REPLACE_WITH_A_STRONG_SECRET_KEY_AT_LEAST_32_CHARS"`.** If the server really uses this value, anyone can create their own login token with the SuperAdmin role and get full API access.
+   - **Fix:** set a random key of 64+ characters, kept outside git.
+
+**🟠 High**
+3. **The OTP and login endpoints have no rate limit.** I found no rate limiting in [Program.cs](Program.cs).
+   - `send-otp` can be called endlessly, which can flood a victim's phone with SMS and drain your SMS balance.
+   - The OTP allows 5 wrong guesses per code, but an attacker can keep requesting new codes, so it can eventually be guessed.
+   - The mobile password login (`/api/auth/login`) has no lockout either.
+   - **Fix:** add ASP.NET's built-in rate limiter (it ships with .NET 8), e.g. 3 OTPs per number per 10 minutes and 10 requests per minute per IP on `/api/auth/*`.
+4. **Logins last 30 days and can't be cancelled.** A user you block or delete, or an admin you demote, keeps their old access until the token expires.
+   - **Fix:** shorter tokens (1 day) plus a refresh token, or a quick check of the user's status and role when each request arrives.
+5. **The fixed test OTPs I just added (`FixedOtps`) are a back door if they stay in production.** Remove them before real users arrive.
+
+**🟡 Medium**
+6. **Internal error text is sent to users:** `ex.Message` is returned to the caller in 14 places in the controllers. It can reveal database or table details; log it on the server and return a generic message instead.
+7. **The admin cookie can travel over plain http:** `SecurePolicy = SameAsRequest`. Set it to `Always`.
+8. **No security headers:** add `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy` (small middleware).
+9. **Uploaded files are served straight from wwwroot:** make sure that folder can never serve or run scripts.
+
+## Making the backend faster
+1. **Response compression:** `AddResponseCompression()` with Brotli/Gzip. JSON responses get 60–80% smaller.
+2. **Cache data that rarely changes in memory:** categories, plans, loyalty settings and reward rules for about 5 minutes. They're read on almost every request.
+3. **Stop using `SELECT *`:** it appears in 70 queries. Select only the columns you need, which means less data from MySQL and faster mapping.
+4. **Add database indexes on the columns the app filters by:**
+   - `Users(PhoneNumber)` and `Users(Email)`, both unique
+   - `Businesses(City, Status)`, `Businesses(OwnerUserId)`
+   - `RewardTransactions(BusinessId, MerchantSettlementId)`, `RewardTransactions(UserId, ClaimedAt)`
+   - `PointBatches(UserId, Status, ExpiresAt)`
+   - `Notifications(UserId, IsRead)`
+
+   I'd give you one SQL script for these to run yourself.
+5. **Connection pool:** add `Pooling=true;MinPoolSize=5;MaxPoolSize=100;ConnectionTimeout=15;` to the connection string. Better still, keep the app and MySQL on the same network: a DB on a public IP adds delay to every query.
+6. **Run independent dashboard queries at the same time** (`Task.WhenAll`, each with its own connection) instead of one after another.
+7. **Send SMS in the background:** `send-otp` currently waits for the SMS gateway before answering. A background queue would let it reply immediately.
+8. **Images:** resize and convert them to WebP when they're uploaded, and serve them with long cache headers.
+9. **Logging:** in production, set the log level to `Warning` instead of `Information`.
+
+I'd do 1–3 and 6–7 of the security list first. 1 and 2 are mostly config changes plus changing the DB password and the Razorpay/SMS keys on their sites. 3 and 7 are small code changes.
+
+Shall I make those code changes and write the index SQL script for you to run?

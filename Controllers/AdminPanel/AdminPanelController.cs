@@ -19,6 +19,7 @@ namespace Connect_Guru.Controllers.AdminPanel
     [Route("admin")]
     [Authorize(AuthenticationSchemes = AdminAuth.Scheme, Roles = "Admin")]
     [AutoValidateAntiforgeryToken]
+    [AdminAreaFilter]
     public partial class AdminPanelController : Controller
     {
         private const int PageSize = 24;
@@ -109,7 +110,7 @@ namespace Connect_Guru.Controllers.AdminPanel
                 var ok = user != null && PasswordHelper.Verify(password, user.PasswordHash);
                 var role = ok ? await _users.GetUserRoleAsync(user!.UserId) : "";
 
-                if (!ok || !string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase))
+                if (!ok || !AdminRoles.IsAdminLike(role))
                 {
                     _cache.Set(key, fails + 1, TimeSpan.FromMinutes(15));
                     ViewBag.Error = ok ? "This account is not an admin account." : "Wrong email/phone or password.";
@@ -129,8 +130,8 @@ namespace Connect_Guru.Controllers.AdminPanel
                     new(ClaimTypes.NameIdentifier, user.UserId.ToString()),
                     new(ClaimTypes.Name, string.IsNullOrWhiteSpace(user.FullName) ? "Admin" : user.FullName),
                     new(ClaimTypes.Email, user.Email ?? ""),
-                    new(ClaimTypes.Role, "Admin"),
                 };
+                foreach (var r in AdminRoles.ClaimRoles(role)) claims.Add(new(ClaimTypes.Role, r));
                 await HttpContext.SignInAsync(AdminAuth.Scheme,
                     new ClaimsPrincipal(new ClaimsIdentity(claims, AdminAuth.Scheme)),
                     new AuthenticationProperties { IsPersistent = true });

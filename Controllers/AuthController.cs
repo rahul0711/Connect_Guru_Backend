@@ -219,7 +219,8 @@ namespace Connect_Guru.Controllers
                 var mobileNumber = dto.MobileNumber.Trim();
                 var otp = _otpService.GenerateAndStore(mobileNumber);
 
-                await _smsService.SendOtpAsync(mobileNumber, otp);
+                if (!_otpService.IsFixed(mobileNumber))   // demo numbers (FixedOtps) get no SMS
+                    await _smsService.SendOtpAsync(mobileNumber, otp);
 
                 _logger.LogInformation("OTP sent to {MobileNumber}.", mobileNumber);
                 return Ok(ApiResponseDto.Ok("OTP sent successfully."));
@@ -429,7 +430,8 @@ namespace Connect_Guru.Controllers
                 var otp = _otpService.GenerateAndStore(mobileNumber, "reset");
                 try
                 {
-                    await _smsService.SendOtpAsync(mobileNumber, otp);
+                    if (!_otpService.IsFixed(mobileNumber))
+                        await _smsService.SendOtpAsync(mobileNumber, otp);
                     _logger.LogInformation("Password-reset OTP sent for UserId={UserId}.", user.UserId);
                 }
                 catch (Exception smsEx)

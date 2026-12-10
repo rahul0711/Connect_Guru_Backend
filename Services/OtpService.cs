@@ -13,11 +13,20 @@ namespace Connect_Guru.Services
         private static readonly TimeSpan OtpLifetime = TimeSpan.FromMinutes(5);
         private const int MaxWrongAttempts = 5;
         private readonly IMemoryCache _cache;
+        private readonly Dictionary<string, string> _fixedOtps;
 
-        public OtpService(IMemoryCache cache)
+        public OtpService(IMemoryCache cache, IConfiguration config)
         {
             _cache = cache;
+            // "FixedOtps" in appsettings: { "<mobile>": "<6-digit code>" } — demo accounts without a real phone.
+            // These numbers get no SMS and always accept their fixed code. Leave the section empty in production.
+            _fixedOtps = config.GetSection("FixedOtps").GetChildren()
+                .Where(c => !string.IsNullOrWhiteSpace(c.Key) && !string.IsNullOrWhiteSpace(c.Value))
+                .ToDictionary(c => c.Key.Trim(), c => c.Value!.Trim());
         }
+
+        /// <summary>True for a demo number with a fixed OTP — callers skip sending the SMS.</summary>
+        public bool IsFixed(string mobileNumber) => _fixedOtps.ContainsKey(mobileNumber.Trim());
 
         /// <summary>Login/registration OTPs keep the original key; other purposes (e.g. "reset") get their own slot,
         /// so requesting one kind of OTP can never overwrite or satisfy another.</summary>
@@ -27,7 +36,9 @@ namespace Connect_Guru.Services
         /// <summary>Generates a new 6-digit OTP and stores it, overwriting any still-pending one for this number.</summary>
         public string GenerateAndStore(string mobileNumber, string? purpose = null)
         {
-            var otp = Random.Shared.Next(100000, 999999).ToString();
+            var otp = _fixedOtps.TryGetValue(mobileNumber.Trim(), out var fixedOtp)
+                ? fixedOtp
+                : Random.Shared.Next(100000, 999999).ToString();
             _cache.Set(CacheKey(mobileNumber, purpose), otp, OtpLifetime);
             _cache.Remove(CacheKey(mobileNumber, purpose) + ":attempts");
             return otp;

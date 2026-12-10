@@ -16,7 +16,7 @@ namespace Connect_Guru.Repositories
         public string? State { get; set; }
         public string? Country { get; set; }
         public string? Pincode { get; set; }
-        public string? Role { get; set; }          // User | Business | Admin
+        public string? Role { get; set; }          // User | Business | Admin | SuperAdmin
     }
 
     /// <summary>Values the admin can edit on a company.</summary>
@@ -57,7 +57,7 @@ namespace Connect_Guru.Repositories
 
         // ───────────────────────── people ─────────────────────────
 
-        public async Task UpdateUserAsync(int userId, AdminUserEdit d, int adminId, string? ip)
+        public async Task UpdateUserAsync(int userId, AdminUserEdit d, int adminId, string? ip, bool actorIsSuper = true)
         {
             var name = d.FullName?.Trim() ?? "";
             var phone = d.PhoneNumber?.Trim() ?? "";
@@ -93,9 +93,18 @@ namespace Connect_Guru.Repositories
 
             if (!string.IsNullOrWhiteSpace(d.Role))
             {
-                var roleId = await ScalarAsync(conn, tx, "SELECT RoleId FROM Roles WHERE RoleName = @R LIMIT 1", ("@R", d.Role.Trim()));
-                if (roleId == null) throw LoyaltyException.BadRequest($"Unknown role “{d.Role}”.");
-                if (userId == adminId && d.Role.Trim() != "Admin") throw LoyaltyException.BadRequest("You can't remove your own Admin role.");
+                var wanted = d.Role.Trim();
+                var currentName = Convert.ToString(await ScalarAsync(conn, tx,
+                    "SELECT r.RoleName FROM UserRoles ur JOIN Roles r ON r.RoleId = ur.RoleId WHERE ur.UserId = @Id LIMIT 1", ("@Id", userId))) ?? "User";
+                var changing = !string.Equals(currentName.Replace(" ", ""), wanted.Replace(" ", ""), StringComparison.OrdinalIgnoreCase);
+                if (changing && !actorIsSuper && (Services.AdminRoles.IsAdminLike(wanted) || Services.AdminRoles.IsAdminLike(currentName)))
+                    throw LoyaltyException.BadRequest("Only the Super Admin can give or take away admin access.");
+                if (changing && userId == adminId)
+                    throw LoyaltyException.BadRequest("You can't change your own role.");
+                // match the role loosely, so "SuperAdmin" finds "Super Admin" / "superadmin" in the Roles table
+                var roleId = await ScalarAsync(conn, tx,
+                    "SELECT RoleId FROM Roles WHERE REPLACE(REPLACE(LOWER(RoleName),' ',''),'_','') = REPLACE(REPLACE(LOWER(@R),' ',''),'_','') LIMIT 1", ("@R", wanted));
+                if (roleId == null) throw LoyaltyException.BadRequest($"The role “{wanted}” does not exist in the Roles table.");
                 var current = await ScalarAsync(conn, tx, "SELECT RoleId FROM UserRoles WHERE UserId = @Id LIMIT 1", ("@Id", userId));
                 if (current == null)
                     await ExecAsync(conn, tx, "INSERT INTO UserRoles (UserId, RoleId, CreatedAt) VALUES (@Id, @R, NOW())", ("@Id", userId), ("@R", roleId));
@@ -106,6 +115,61 @@ namespace Connect_Guru.Repositories
                 }
             }
             await AuditAsync(conn, tx, adminId, "User.Edit", "User", userId, new { name, phone, email, d.City, d.Role }, ip);
+            await tx.CommitAsync();
+        }
+
+        // ───────────────────────── admins & their areas (SuperAdmin) ─────────────────────────
+
+        public record AdminWithArea(int UserId, string Name, string Phone, string Role, string Status, List<string> Cities);
+
+        /// <summary>Everyone with the Admin or SuperAdmin role, with the cities each one looks after.</summary>
+        public async Task<List<AdminWithArea>> AdminsAsync()
+        {
+            await using var conn = await OpenAsync();
+            var hasSectors = await ScalarAsync(conn, null, "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'AdminSectors'") != null;
+            var list = new List<AdminWithArea>();
+            await using (var cmd = new MySqlCommand($@"SELECT u.UserId, COALESCE(NULLIF(u.FullName,''), u.PhoneNumber) AS Name, u.PhoneNumber, r.RoleName, u.Status,
+                    {(hasSectors ? "(SELECT GROUP_CONCAT(TRIM(s.City) ORDER BY s.City SEPARATOR '\n') FROM AdminSectors s WHERE s.UserId = u.UserId)" : "NULL")} AS Cities
+                FROM Users u JOIN UserRoles ur ON ur.UserId = u.UserId JOIN Roles r ON r.RoleId = ur.RoleId
+                WHERE REPLACE(LOWER(r.RoleName),' ','') IN ('admin','superadmin')
+                ORDER BY (REPLACE(LOWER(r.RoleName),' ','') = 'superadmin') DESC, Name", conn))
+            await using (var r = await cmd.ExecuteReaderAsync())
+                while (await r.ReadAsync())
+                    list.Add(new AdminWithArea(r.GetInt32(0), r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2), r.GetString(3),
+                        r.IsDBNull(4) ? "" : r.GetString(4),
+                        r.IsDBNull(5) ? new() : r.GetString(5).Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList()));
+            return list;
+        }
+
+        /// <summary>Distinct cities already used by companies and customers (suggestions for the area picker).</summary>
+        public async Task<List<string>> KnownCitiesAsync()
+        {
+            await using var conn = await OpenAsync();
+            var list = new List<string>();
+            await using var cmd = new MySqlCommand(@"SELECT DISTINCT c FROM (
+                    SELECT TRIM(City) AS c FROM Businesses UNION SELECT TRIM(City) FROM Users) x
+                WHERE c IS NOT NULL AND c <> '' ORDER BY c", conn);
+            await using var r = await cmd.ExecuteReaderAsync();
+            while (await r.ReadAsync()) list.Add(r.GetString(0));
+            return list;
+        }
+
+        /// <summary>Replaces the cities an admin looks after.</summary>
+        public async Task SetAdminCitiesAsync(int userId, IEnumerable<string> cities, int actorId, string? ip)
+        {
+            var clean = cities.Select(c => c.Trim()).Where(c => c.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (clean.Any(c => c.Length > 100)) throw LoyaltyException.BadRequest("A city name can be at most 100 characters.");
+            await using var conn = await OpenAsync();
+            await using var tx = await conn.BeginTransactionAsync();
+            if (await ScalarAsync(conn, tx, "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'AdminSectors'") == null)
+                throw LoyaltyException.BadRequest("The AdminSectors table is missing. Run Database/Migrations/009_admin_sectors.sql first.");
+            var role = Convert.ToString(await ScalarAsync(conn, tx,
+                "SELECT r.RoleName FROM UserRoles ur JOIN Roles r ON r.RoleId = ur.RoleId WHERE ur.UserId = @U LIMIT 1", ("@U", userId)));
+            if (!Services.AdminRoles.IsAdminLike(role)) throw LoyaltyException.BadRequest("This person is not an admin. Give them the Admin role first.");
+            await ExecAsync(conn, tx, "DELETE FROM AdminSectors WHERE UserId = @U", ("@U", userId));
+            foreach (var c in clean)
+                await ExecAsync(conn, tx, "INSERT INTO AdminSectors (UserId, City, CreatedAt) VALUES (@U, @C, NOW())", ("@U", userId), ("@C", c));
+            await AuditAsync(conn, tx, actorId, "Admin.SetArea", "User", userId, new { cities = clean }, ip);
             await tx.CommitAsync();
         }
 
@@ -338,7 +402,7 @@ namespace Connect_Guru.Repositories
             return set;
         }
 
-        private static async Task<object?> ScalarAsync(MySqlConnection conn, MySqlTransaction tx, string sql, params (string, object?)[] ps)
+        private static async Task<object?> ScalarAsync(MySqlConnection conn, MySqlTransaction? tx, string sql, params (string, object?)[] ps)
         {
             await using var cmd = new MySqlCommand(sql, conn, tx);
             foreach (var (n, v) in ps) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);

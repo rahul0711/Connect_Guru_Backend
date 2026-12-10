@@ -112,6 +112,7 @@ namespace Connect_Guru.Controllers.AdminPanel
         {
             "business" => "Company owner",
             "admin" => "Admin",
+            "superadmin" or "super admin" or "super_admin" => "Super Admin",
             _ => "Customer",
         };
 

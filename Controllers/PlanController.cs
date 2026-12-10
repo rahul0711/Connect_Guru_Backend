@@ -105,7 +105,7 @@ namespace Connect_Guru.Controllers
         // ────────────────────────────────────────────────────────────
 
         [HttpPost]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> CreatePlan([FromBody] CreatePlanRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -139,7 +139,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpPatch("{id}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> UpdatePlan(int id, [FromBody] UpdatePlanRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -173,7 +173,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpPatch("{id}/status")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> UpdatePlanStatus(int id, [FromBody] UpdatePlanStatusRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -208,7 +208,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpDelete("{id}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> DeletePlan(int id)
         {
             try
@@ -241,7 +241,7 @@ namespace Connect_Guru.Controllers
         // ────────────────────────────────────────────────────────────
 
         [HttpPost("{id}/features")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> AddPlanFeature(int id, [FromBody] CreatePlanFeatureRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -274,7 +274,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpPatch("features/{featureId}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> UpdatePlanFeature(int featureId, [FromBody] UpdatePlanFeatureRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -302,7 +302,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpDelete("features/{featureId}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> DeletePlanFeature(int featureId)
         {
             try

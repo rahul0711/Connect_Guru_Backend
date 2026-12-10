@@ -518,7 +518,7 @@ namespace Connect_Guru.Controllers
         // ────────────────────────────────────────────────────────────
 
         [HttpGet("admin/all")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> GetAllResponsesForAdmin()
         {
             try

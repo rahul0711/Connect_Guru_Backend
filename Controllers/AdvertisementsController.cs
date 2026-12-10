@@ -61,7 +61,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpGet("admin/all")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> GetAll([FromQuery] string? placement)
         {
             try
@@ -77,7 +77,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpPost]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         [Consumes("multipart/form-data")]
         public async Task<IActionResult> Create([FromForm] CreateAdvertisementRequestDto dto)
         {
@@ -119,7 +119,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpPatch("{id:int}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         [Consumes("multipart/form-data")]
         public async Task<IActionResult> Update(int id, [FromForm] UpdateAdvertisementRequestDto dto)
         {
@@ -176,7 +176,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpPatch("{id:int}/status")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> SetStatus(int id, [FromBody] UpdateAdvertisementStatusRequestDto dto)
         {
             try
@@ -193,7 +193,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpDelete("{id:int}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> Delete(int id)
         {
             try

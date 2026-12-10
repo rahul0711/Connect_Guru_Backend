@@ -422,7 +422,7 @@ namespace Connect_Guru.Controllers
         // ────────────────────────────────────────────────────────────
 
         [HttpGet("admin/all")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> AdminGetAllBusinesses([FromQuery] string? status)
         {
             try
@@ -450,7 +450,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpGet("admin/pending")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> GetPendingBusinesses()
         {
             try
@@ -469,7 +469,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpGet("admin/{id}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> AdminGetBusinessById(int id)
         {
             try
@@ -491,7 +491,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpPatch("admin/{id}/approve")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> ApproveBusiness(int id)
         {
             try
@@ -521,7 +521,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpPatch("admin/{id}/reject")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> RejectBusiness(int id, [FromBody] RejectBusinessRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -554,7 +554,7 @@ namespace Connect_Guru.Controllers
         }
 
         [HttpPatch("admin/{id}/suspend")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> SuspendBusiness(int id)
         {
             try

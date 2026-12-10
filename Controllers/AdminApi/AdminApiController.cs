@@ -16,6 +16,7 @@ namespace Connect_Guru.Controllers.AdminApi
     /// </summary>
     [Route("api/admin")]
     [Authorize(Roles = "Admin")]
+    [AdminAreaFilter]
     public partial class AdminApiController : LoyaltyApiControllerBase
     {
         private static readonly string[] BusinessStatuses = { "Pending", "Approved", "Rejected", "Suspended" };

@@ -83,11 +83,16 @@ namespace Connect_Guru.Services.Loyalty
     {
         private readonly LoyaltyDb _db;
         private readonly LoyaltySettingsService _settings;
+        private readonly AdminScope _scope;
 
-        public LoyaltyAdminService(LoyaltyDb db, LoyaltySettingsService settings)
+        public LoyaltyAdminService(LoyaltyDb db, LoyaltySettingsService settings, AdminScope scope)
         {
-            _db = db; _settings = settings;
+            _db = db; _settings = settings; _scope = scope;
         }
+
+        // area (sector) filters — "1=1" for SuperAdmin
+        private string BZ(string col) => _scope.Biz(col);
+        private string US(string col) => _scope.Usr(col);
 
         private const string TxnSelect = @"
             SELECT t.*, b.BusinessName, u.FullName AS CustomerName, u.PhoneNumber AS CustomerPhone
@@ -98,12 +103,13 @@ namespace Connect_Guru.Services.Loyalty
         /// <summary>Sidebar badges (one cheap round-trip).</summary>
         public async Task<NavCounts> NavCountsAsync()
         {
+            await _scope.EnsureAsync();
             await using var conn = await _db.OpenAsync();
-            return (await FirstAsync(conn, null, @"SELECT
-                (SELECT COUNT(*) FROM RewardTransactions WHERE Status IN ('Pending','Approved','Corrected') AND ActionDeadline > NOW()) AS R,
-                (SELECT COUNT(*) FROM FraudFlags WHERE Status = 'Open') AS F,
-                (SELECT COUNT(*) FROM Redemptions WHERE Status = 'Confirmed') AS D,
-                (SELECT COUNT(*) FROM SupportTickets WHERE Status IN ('Open','InProgress')) AS T",
+            return (await FirstAsync(conn, null, $@"SELECT
+                (SELECT COUNT(*) FROM RewardTransactions WHERE Status IN ('Pending','Approved','Corrected') AND ActionDeadline > NOW() AND {BZ("BusinessId")}) AS R,
+                (SELECT COUNT(*) FROM FraudFlags WHERE Status = 'Open' AND ({BZ("BusinessId")} OR {US("UserId")})) AS F,
+                (SELECT COUNT(*) FROM Redemptions WHERE Status = 'Confirmed' AND {US("UserId")}) AS D,
+                (SELECT COUNT(*) FROM SupportTickets WHERE Status IN ('Open','InProgress') AND {US("UserId")}) AS T",
                 r => new NavCounts(I(r, "R"), I(r, "F"), I(r, "D"), I(r, "T"))))!;
         }
 
@@ -115,30 +121,32 @@ namespace Connect_Guru.Services.Loyalty
             var o = new LoyaltyOverview { PointValue = cfg.PointValueInRupees };
             await using var conn = await _db.OpenAsync();
             var now = await NowAsync(conn, null);
-            await ListAsync(conn, null, @"SELECT
-                (SELECT COUNT(*) FROM Wallets WHERE AvailablePoints + LockedPoints > 0) AS Cust,
-                (SELECT COALESCE(SUM(LifetimeEarned),0) FROM Wallets) AS Issued,
-                (SELECT COALESCE(SUM(LockedPoints),0) FROM Wallets) AS Locked,
-                (SELECT COALESCE(SUM(AvailablePoints),0) FROM Wallets) AS Avail,
-                (SELECT COALESCE(SUM(LifetimeRedeemed),0) FROM Wallets) AS Redeemed,
-                (SELECT COALESCE(SUM(LifetimeExpired),0) FROM Wallets) AS Expired,
-                (SELECT COALESCE(SUM(LifetimeReversed),0) FROM Wallets) AS Reversed,
-                (SELECT COUNT(*) FROM RewardTransactions WHERE ClaimedAt >= @Today) AS CToday,
-                (SELECT COUNT(*) FROM RewardTransactions WHERE ClaimedAt >= @D7) AS C7,
-                (SELECT COUNT(*) FROM RewardTransactions WHERE ClaimedAt >= @D30) AS C30,
-                (SELECT COALESCE(SUM(BillAmount),0) FROM RewardTransactions WHERE ClaimedAt >= @D30 AND Status <> 'RolledBack') AS Bill30,
-                (SELECT COUNT(*) FROM RewardTransactions WHERE Status IN ('Pending','Approved','Corrected') AND ActionDeadline > @Now) AS Pend,
-                (SELECT COUNT(*) FROM RewardTransactions WHERE ClaimedAt >= @D30 AND Status = 'RolledBack') AS Rb,
-                (SELECT COUNT(*) FROM RewardTransactions WHERE ClaimedAt >= @D30 AND Status = 'Corrected') AS Corr,
-                (SELECT COUNT(*) FROM MerchantLoyaltyAccounts WHERE IsEnrolled = 1) AS MEn,
-                (SELECT COUNT(*) FROM MerchantLoyaltyAccounts WHERE IsEnrolled = 1 AND LoyaltyStatus = 'Active') AS MAct,
-                (SELECT COUNT(*) FROM MerchantLoyaltyAccounts WHERE IsEnrolled = 1 AND LoyaltyStatus = 'Inactive') AS MIn,
-                (SELECT COUNT(*) FROM MerchantLoyaltyAccounts WHERE IsEnrolled = 1 AND LoyaltyStatus = 'Suspended') AS MSus,
-                (SELECT COALESCE(SUM(OutstandingAmount),0) FROM MerchantLoyaltyAccounts WHERE OutstandingAmount > 0) AS Outst,
-                (SELECT COALESCE(SUM(Amount),0) FROM MerchantSettlements WHERE Status = 'Paid' AND PaidAt >= @D30) AS Settled,
-                (SELECT COUNT(*) FROM FraudFlags WHERE Status = 'Open') AS Fraud,
-                (SELECT COUNT(*) FROM Redemptions WHERE Status = 'Confirmed') AS ToFulfil,
-                (SELECT COUNT(*) FROM SupportTickets WHERE Status IN ('Open','InProgress')) AS Tickets,
+            await _scope.EnsureAsync();
+            string w = US("UserId"), t = BZ("BusinessId");
+            await ListAsync(conn, null, $@"SELECT
+                (SELECT COUNT(*) FROM Wallets WHERE AvailablePoints + LockedPoints > 0 AND {w}) AS Cust,
+                (SELECT COALESCE(SUM(LifetimeEarned),0) FROM Wallets WHERE {w}) AS Issued,
+                (SELECT COALESCE(SUM(LockedPoints),0) FROM Wallets WHERE {w}) AS Locked,
+                (SELECT COALESCE(SUM(AvailablePoints),0) FROM Wallets WHERE {w}) AS Avail,
+                (SELECT COALESCE(SUM(LifetimeRedeemed),0) FROM Wallets WHERE {w}) AS Redeemed,
+                (SELECT COALESCE(SUM(LifetimeExpired),0) FROM Wallets WHERE {w}) AS Expired,
+                (SELECT COALESCE(SUM(LifetimeReversed),0) FROM Wallets WHERE {w}) AS Reversed,
+                (SELECT COUNT(*) FROM RewardTransactions WHERE ClaimedAt >= @Today AND {t}) AS CToday,
+                (SELECT COUNT(*) FROM RewardTransactions WHERE ClaimedAt >= @D7 AND {t}) AS C7,
+                (SELECT COUNT(*) FROM RewardTransactions WHERE ClaimedAt >= @D30 AND {t}) AS C30,
+                (SELECT COALESCE(SUM(BillAmount),0) FROM RewardTransactions WHERE ClaimedAt >= @D30 AND Status <> 'RolledBack' AND {t}) AS Bill30,
+                (SELECT COUNT(*) FROM RewardTransactions WHERE Status IN ('Pending','Approved','Corrected') AND ActionDeadline > @Now AND {t}) AS Pend,
+                (SELECT COUNT(*) FROM RewardTransactions WHERE ClaimedAt >= @D30 AND Status = 'RolledBack' AND {t}) AS Rb,
+                (SELECT COUNT(*) FROM RewardTransactions WHERE ClaimedAt >= @D30 AND Status = 'Corrected' AND {t}) AS Corr,
+                (SELECT COUNT(*) FROM MerchantLoyaltyAccounts WHERE IsEnrolled = 1 AND {t}) AS MEn,
+                (SELECT COUNT(*) FROM MerchantLoyaltyAccounts WHERE IsEnrolled = 1 AND LoyaltyStatus = 'Active' AND {t}) AS MAct,
+                (SELECT COUNT(*) FROM MerchantLoyaltyAccounts WHERE IsEnrolled = 1 AND LoyaltyStatus = 'Inactive' AND {t}) AS MIn,
+                (SELECT COUNT(*) FROM MerchantLoyaltyAccounts WHERE IsEnrolled = 1 AND LoyaltyStatus = 'Suspended' AND {t}) AS MSus,
+                (SELECT COALESCE(SUM(OutstandingAmount),0) FROM MerchantLoyaltyAccounts WHERE OutstandingAmount > 0 AND {t}) AS Outst,
+                (SELECT COALESCE(SUM(Amount),0) FROM MerchantSettlements WHERE Status = 'Paid' AND PaidAt >= @D30 AND {t}) AS Settled,
+                (SELECT COUNT(*) FROM FraudFlags WHERE Status = 'Open' AND ({t} OR {w})) AS Fraud,
+                (SELECT COUNT(*) FROM Redemptions WHERE Status = 'Confirmed' AND {w}) AS ToFulfil,
+                (SELECT COUNT(*) FROM SupportTickets WHERE Status IN ('Open','InProgress') AND {w}) AS Tickets,
                 (SELECT COUNT(*) FROM RewardItems WHERE IsActive = 1) AS Live",
                 r =>
                 {
@@ -154,19 +162,19 @@ namespace Connect_Guru.Services.Loyalty
                 ("@Today", now.Date), ("@D7", now.AddDays(-7)), ("@D30", now.AddDays(-30)), ("@Now", now));
 
             var start = now.Date.AddDays(-29);
-            var credited = (await ListAsync(conn, null, @"SELECT DATE(CreatedAt) AS D, SUM(Points) AS P FROM PointLedger
-                WHERE CreatedAt >= @S AND EntryType IN ('Credit','Bonus','Adjustment','Correction','Reversal') GROUP BY DATE(CreatedAt)",
+            var credited = (await ListAsync(conn, null, $@"SELECT DATE(CreatedAt) AS D, SUM(Points) AS P FROM PointLedger
+                WHERE CreatedAt >= @S AND EntryType IN ('Credit','Bonus','Adjustment','Correction','Reversal') AND {w} GROUP BY DATE(CreatedAt)",
                 r => (T(r, "D").Date, I(r, "P")), ("@S", start))).ToDictionary(x => x.Item1, x => x.Item2);
-            var redeemed = (await ListAsync(conn, null, @"SELECT DATE(CreatedAt) AS D, -SUM(Points) AS P FROM PointLedger
-                WHERE CreatedAt >= @S AND EntryType = 'Redeem' GROUP BY DATE(CreatedAt)",
+            var redeemed = (await ListAsync(conn, null, $@"SELECT DATE(CreatedAt) AS D, -SUM(Points) AS P FROM PointLedger
+                WHERE CreatedAt >= @S AND EntryType = 'Redeem' AND {w} GROUP BY DATE(CreatedAt)",
                 r => (T(r, "D").Date, I(r, "P")), ("@S", start))).ToDictionary(x => x.Item1, x => x.Item2);
-            var claims = (await ListAsync(conn, null, "SELECT DATE(ClaimedAt) AS D, COUNT(*) AS C FROM RewardTransactions WHERE ClaimedAt >= @S GROUP BY DATE(ClaimedAt)",
+            var claims = (await ListAsync(conn, null, $"SELECT DATE(ClaimedAt) AS D, COUNT(*) AS C FROM RewardTransactions WHERE ClaimedAt >= @S AND {t} GROUP BY DATE(ClaimedAt)",
                 r => (T(r, "D").Date, I(r, "C")), ("@S", start))).ToDictionary(x => x.Item1, x => x.Item2);
             for (var d = start; d <= now.Date; d = d.AddDays(1))
                 o.Daily.Add((d, Math.Max(0, credited.GetValueOrDefault(d)), redeemed.GetValueOrDefault(d), claims.GetValueOrDefault(d)));
 
-            o.RecentClaims = await ListAsync(conn, null, TxnSelect + " ORDER BY t.ClaimedAt DESC LIMIT 8", ClaimService.MapTxn);
-            o.AtRiskMerchants = await ListAsync(conn, null, MerchantSelect + @" WHERE a.IsEnrolled = 1 AND
+            o.RecentClaims = await ListAsync(conn, null, TxnSelect + $" WHERE {BZ("t.BusinessId")} ORDER BY t.ClaimedAt DESC LIMIT 8", ClaimService.MapTxn);
+            o.AtRiskMerchants = await ListAsync(conn, null, MerchantSelect + $@" WHERE a.IsEnrolled = 1 AND {BZ("a.BusinessId")} AND
                 (a.LoyaltyStatus <> 'Active' OR (a.AmountLimit > 0 AND a.OutstandingAmount >= a.AmountLimit * 0.8))
                 ORDER BY (a.LoyaltyStatus = 'Active'), a.OutstandingAmount DESC LIMIT 6", MapMerchant);
             return o;
@@ -177,9 +185,10 @@ namespace Connect_Guru.Services.Loyalty
         public async Task<(List<RewardTransaction> Items, int Total, Dictionary<string, int> Counts)> ClaimsAsync(
             string? status, int? businessId, string? q, bool flaggedOnly, int page, int pageSize)
         {
+            await _scope.EnsureAsync();
             await using var conn = await _db.OpenAsync();
             var now = await NowAsync(conn, null);
-            var where = " WHERE 1=1";
+            var where = $" WHERE {BZ("t.BusinessId")}";
             var ps = new List<(string, object?)> { ("@Now", now) };
             if (status == "ToReview") where += " AND t.Status IN ('Pending','Approved','Corrected') AND t.ActionDeadline > @Now";
             else if (!string.IsNullOrEmpty(status)) { where += " AND t.Status = @S"; ps.Add(("@S", status)); }
@@ -194,18 +203,19 @@ namespace Connect_Guru.Services.Loyalty
             var total = Convert.ToInt32(await ScalarAsync(conn, null, "SELECT COUNT(*)" + from + where, ps.ToArray()));
             var items = await ListAsync(conn, null, TxnSelect + where + $" ORDER BY t.ClaimedAt DESC LIMIT {pageSize} OFFSET {(page - 1) * pageSize}",
                 ClaimService.MapTxn, ps.ToArray());
-            var counts = (await ListAsync(conn, null, "SELECT Status, COUNT(*) AS C FROM RewardTransactions GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
+            var counts = (await ListAsync(conn, null, $"SELECT Status, COUNT(*) AS C FROM RewardTransactions WHERE {BZ("BusinessId")} GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
                 .ToDictionary(x => x.Item1, x => x.Item2, StringComparer.OrdinalIgnoreCase);
             counts[""] = counts.Values.Sum();
             counts["ToReview"] = Convert.ToInt32(await ScalarAsync(conn, null,
-                "SELECT COUNT(*) FROM RewardTransactions WHERE Status IN ('Pending','Approved','Corrected') AND ActionDeadline > @Now", ("@Now", now)));
+                $"SELECT COUNT(*) FROM RewardTransactions WHERE Status IN ('Pending','Approved','Corrected') AND ActionDeadline > @Now AND {BZ("BusinessId")}", ("@Now", now)));
             return (items, total, counts);
         }
 
         public async Task<ClaimDetail?> ClaimDetailAsync(string txnRef)
         {
+            await _scope.EnsureAsync();
             await using var conn = await _db.OpenAsync();
-            var t = await FirstAsync(conn, null, TxnSelect + " WHERE t.TxnRef = @R", ClaimService.MapTxn, ("@R", txnRef));
+            var t = await FirstAsync(conn, null, TxnSelect + $" WHERE t.TxnRef = @R AND {BZ("t.BusinessId")}", ClaimService.MapTxn, ("@R", txnRef));
             if (t == null) return null;
             var d = new ClaimDetail { Txn = t };
             d.History = await ListAsync(conn, null, @"SELECT a.*, u.FullName AS ActorName FROM RewardTransactionActions a LEFT JOIN Users u ON u.UserId = a.ActorUserId
@@ -227,6 +237,7 @@ namespace Connect_Guru.Services.Loyalty
 
         public async Task<List<MerchantRow>> MerchantsAsync(string? status, string? q)
         {
+            await _scope.EnsureAsync();
             await using var conn = await _db.OpenAsync();
             var now = await NowAsync(conn, null);
             var sql = @"SELECT a.*, b.BusinessName, b.OwnerUserId, b.Status AS BusinessStatus, b.City,
@@ -237,6 +248,7 @@ namespace Connect_Guru.Services.Loyalty
             var ps = new List<(string, object?)> { ("@Now", now), ("@D30", now.AddDays(-30)) };
             if (!string.IsNullOrEmpty(status)) { sql += " AND a.LoyaltyStatus = @S"; ps.Add(("@S", status)); }
             if (!string.IsNullOrWhiteSpace(q)) { sql += " AND (b.BusinessName LIKE @Q OR b.City LIKE @Q)"; ps.Add(("@Q", Like(q))); }
+            sql += " AND " + _scope.City("b");
             sql += " ORDER BY FIELD(a.LoyaltyStatus,'Inactive','Suspended','Active'), a.OutstandingAmount DESC, b.BusinessName";
             return await ListAsync(conn, null, sql, r => new MerchantRow
             {
@@ -246,10 +258,11 @@ namespace Connect_Guru.Services.Loyalty
 
         public async Task<List<(int Id, string Name, string City)>> EnrollableBusinessesAsync()
         {
+            await _scope.EnsureAsync();
             await using var conn = await _db.OpenAsync();
-            return await ListAsync(conn, null, @"SELECT b.BusinessId, b.BusinessName, b.City FROM Businesses b
+            return await ListAsync(conn, null, $@"SELECT b.BusinessId, b.BusinessName, b.City FROM Businesses b
                 LEFT JOIN MerchantLoyaltyAccounts a ON a.BusinessId = b.BusinessId
-                WHERE b.Status = 'Approved' AND (a.BusinessId IS NULL OR a.IsEnrolled = 0) ORDER BY b.BusinessName",
+                WHERE b.Status = 'Approved' AND (a.BusinessId IS NULL OR a.IsEnrolled = 0) AND {_scope.City("b")} ORDER BY b.BusinessName",
                 r => (I(r, "BusinessId"), S(r, "BusinessName"), S(r, "City")));
         }
 
@@ -286,8 +299,9 @@ namespace Connect_Guru.Services.Loyalty
 
         public async Task<(List<MerchantSettlement> Items, int Total)> SettlementsAsync(string? status, string? q, int page, int pageSize)
         {
+            await _scope.EnsureAsync();
             await using var conn = await _db.OpenAsync();
-            var where = " WHERE 1=1";
+            var where = $" WHERE {_scope.City("b")}";
             var ps = new List<(string, object?)>();
             if (!string.IsNullOrEmpty(status)) { where += " AND s.Status = @S"; ps.Add(("@S", status)); }
             if (!string.IsNullOrWhiteSpace(q)) { where += " AND (b.BusinessName LIKE @Q OR s.SettlementRef LIKE @Q OR s.GatewayOrderId LIKE @Q OR s.GatewayPaymentId LIKE @Q)"; ps.Add(("@Q", Like(q))); }
@@ -416,12 +430,14 @@ namespace Connect_Guru.Services.Loyalty
 
         public async Task<(List<FraudFlag> Items, int Total, Dictionary<string, int> Counts)> FraudAsync(string? status, int page, int pageSize)
         {
+            await _scope.EnsureAsync();
             await using var conn = await _db.OpenAsync();
-            var where = string.IsNullOrEmpty(status) ? "" : " WHERE f.Status = @S";
+            var area = $"({BZ("f.BusinessId")} OR {US("f.UserId")})";
+            var where = (string.IsNullOrEmpty(status) ? " WHERE " : " WHERE f.Status = @S AND ") + area;
             var total = Convert.ToInt32(await ScalarAsync(conn, null, "SELECT COUNT(*) FROM FraudFlags f" + where, ("@S", status)));
             var items = await ListAsync(conn, null, FraudSelect + where + $" ORDER BY (f.Status = 'Open') DESC, FIELD(f.Severity,'High','Medium','Low'), f.CreatedAt DESC LIMIT {pageSize} OFFSET {(page - 1) * pageSize}",
                 MapFraud, ("@S", status));
-            var counts = (await ListAsync(conn, null, "SELECT Status, COUNT(*) AS C FROM FraudFlags GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
+            var counts = (await ListAsync(conn, null, $"SELECT f.Status, COUNT(*) AS C FROM FraudFlags f WHERE {area} GROUP BY f.Status", r => (S(r, "Status"), I(r, "C"))))
                 .ToDictionary(x => x.Item1, x => x.Item2, StringComparer.OrdinalIgnoreCase);
             counts[""] = counts.Values.Sum();
             return (items, total, counts);
@@ -464,8 +480,9 @@ namespace Connect_Guru.Services.Loyalty
 
         public async Task<(List<Redemption> Items, int Total, Dictionary<string, int> Counts)> RedemptionsAsync(string? status, string? q, int page, int pageSize)
         {
+            await _scope.EnsureAsync();
             await using var conn = await _db.OpenAsync();
-            var where = " WHERE 1=1";
+            var where = $" WHERE {US("r.UserId")}";
             var ps = new List<(string, object?)>();
             if (!string.IsNullOrEmpty(status)) { where += " AND r.Status = @S"; ps.Add(("@S", status)); }
             if (!string.IsNullOrWhiteSpace(q)) { where += " AND (r.RedemptionRef LIKE @Q OR u.FullName LIKE @Q OR u.PhoneNumber LIKE @Q OR i.Title LIKE @Q)"; ps.Add(("@Q", Like(q))); }
@@ -474,7 +491,7 @@ namespace Connect_Guru.Services.Loyalty
             var items = await ListAsync(conn, null, MarketplaceService.RedemptionSelect + where +
                 $" ORDER BY (r.Status = 'Confirmed') DESC, r.CreatedAt DESC LIMIT {pageSize} OFFSET {(page - 1) * pageSize}", MarketplaceService.MapRedemption, ps.ToArray());
             await MarketplaceService.LoadCodesAsync(conn, items);
-            var counts = (await ListAsync(conn, null, "SELECT Status, COUNT(*) AS C FROM Redemptions GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
+            var counts = (await ListAsync(conn, null, $"SELECT Status, COUNT(*) AS C FROM Redemptions WHERE {US("UserId")} GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
                 .ToDictionary(x => x.Item1, x => x.Item2, StringComparer.OrdinalIgnoreCase);
             counts[""] = counts.Values.Sum();
             return (items, total, counts);
@@ -482,8 +499,9 @@ namespace Connect_Guru.Services.Loyalty
 
         public async Task<(List<(Wallet W, string Name, string Phone, DateTime? Next)> Items, int Total)> WalletsAsync(string? q, int page, int pageSize)
         {
+            await _scope.EnsureAsync();
             await using var conn = await _db.OpenAsync();
-            var where = " WHERE (w.AvailablePoints + w.LockedPoints + w.LifetimeEarned) > 0";
+            var where = $" WHERE (w.AvailablePoints + w.LockedPoints + w.LifetimeEarned) > 0 AND {_scope.City("u")}";
             var ps = new List<(string, object?)>();
             if (!string.IsNullOrWhiteSpace(q)) { where += " AND (u.FullName LIKE @Q OR u.PhoneNumber LIKE @Q OR u.Email LIKE @Q)"; ps.Add(("@Q", Like(q))); }
             var from = " FROM Wallets w INNER JOIN Users u ON u.UserId = w.UserId";
@@ -523,7 +541,8 @@ namespace Connect_Guru.Services.Loyalty
         public async Task<List<(int Id, string Name)>> BusinessOptionsAsync()
         {
             await using var conn = await _db.OpenAsync();
-            return await ListAsync(conn, null, "SELECT BusinessId, BusinessName FROM Businesses WHERE Status = 'Approved' ORDER BY BusinessName", r => (I(r, "BusinessId"), S(r, "BusinessName")));
+            await _scope.EnsureAsync();
+            return await ListAsync(conn, null, $"SELECT BusinessId, BusinessName FROM Businesses b WHERE Status = 'Approved' AND {_scope.City("b")} ORDER BY BusinessName", r => (I(r, "BusinessId"), S(r, "BusinessName")));
         }
     }
 }

@@ -111,7 +111,7 @@ namespace Connect_Guru.Controllers
         // POST /api/categories
         // ──────────────────────────────────────────────
         [HttpPost]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> CreateCategory([FromForm] CreateCategoryRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -158,7 +158,7 @@ namespace Connect_Guru.Controllers
         // PATCH /api/categories/{id}
         // ──────────────────────────────────────────────
         [HttpPatch("{id}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> UpdateCategory(int id, [FromForm] UpdateCategoryRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -224,7 +224,7 @@ namespace Connect_Guru.Controllers
         // PATCH /api/categories/{id}/status
         // ──────────────────────────────────────────────
         [HttpPatch("{id}/status")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> UpdateCategoryStatus(int id, [FromBody] UpdateCategoryStatusRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -258,7 +258,7 @@ namespace Connect_Guru.Controllers
         // DELETE /api/categories/{id}
         // ──────────────────────────────────────────────
         [HttpDelete("{id}")]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "SuperAdmin")]
         public async Task<IActionResult> DeleteCategory(int id)
         {
             try

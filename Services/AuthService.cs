@@ -34,15 +34,16 @@ namespace Connect_Guru.Services
         {
             var expiresAt = DateTime.UtcNow.AddDays(_expiryInDays);
 
-            var claims = new[]
+            var claims = new List<Claim>
             {
                 new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
                 new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
-                new Claim(ClaimTypes.Role, role),
                 new Claim("userId", userId.ToString()),
                 new Claim("role", role),
             };
+            // a SuperAdmin also carries "Admin", so every admin endpoint accepts them
+            foreach (var r in AdminRoles.ClaimRoles(role)) claims.Add(new Claim(ClaimTypes.Role, r));
 
             var key   = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_secretKey));
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

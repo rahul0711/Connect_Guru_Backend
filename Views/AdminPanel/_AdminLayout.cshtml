@@ -1,4 +1,8 @@
+@inject Connect_Guru.Services.AdminScope Scope
 @{
+    await Scope.EnsureAsync();
+    var isSuper = !Scope.IsLimited;   // SuperAdmin → full menu; area Admin → only their area's pages
+    var areaText = Scope.IsLimited ? (Scope.Cities.Count == 0 ? "No area assigned yet" : string.Join(", ", Scope.Cities)) : "";
     var path = Context.Request.Path.Value?.TrimEnd('/') ?? "";
     bool On(string p) => p == "/admin" ? path == "/admin" : path.StartsWith(p);
     var pending = ViewBag.PendingCount is int pc ? pc : 0;
@@ -45,6 +49,11 @@
                 <a href="/admin/companies" class="@(On("/admin/companies") ? "on" : "")"><svg><use href="#i-building" /></svg>Companies
                     @if (pending > 0) { <span class="count" title="Waiting for approval">@pending</span> }
                 </a>
+                @if (isSuper)
+                {
+                    <a href="/admin/admins" class="@(On("/admin/admins") ? "on" : "")"><svg><use href="#i-key" /></svg>Admins &amp; areas</a>
+                }
+
 @* 
                 <div class="nav-label">Marketplace</div>
                 @* <a href="/admin/requirements" class="@(On("/admin/requirements") ? "on" : "")"><svg><use href="#i-clipboard" /></svg>Requirements</a>
@@ -55,8 +64,11 @@
                 <div class="nav-label">Business</div>
                 @* <a href="/admin/payments" class="@(On("/admin/payments") ? "on" : "")"><svg><use href="#i-card" /></svg>Payments</a>
                 <a href="/admin/plans" class="@(On("/admin/plans") ? "on" : "")"><svg><use href="#i-sparkle" /></svg>Subscription plans</a> *@
-                <a href="/admin/categories" class="@(On("/admin/categories") ? "on" : "")"><svg><use href="#i-grid" /></svg>Categories</a>
-                <a href="/admin/ads" class="@(On("/admin/ads") ? "on" : "")"><svg><use href="#i-megaphone" /></svg>Advertisements</a>
+                @if (isSuper)
+                {
+                    <a href="/admin/categories" class="@(On("/admin/categories") ? "on" : "")"><svg><use href="#i-grid" /></svg>Categories</a>
+                    <a href="/admin/ads" class="@(On("/admin/ads") ? "on" : "")"><svg><use href="#i-megaphone" /></svg>Advertisements</a>
+                }
 
                 <div class="nav-label">Loyalty &amp; Rewards</div>
                 <a href="/admin/loyalty" class="@(OnExact("/admin/loyalty") ? "on" : "")"><svg><use href="#i-sparkle" /></svg>Rewards overview</a>
@@ -65,17 +77,26 @@
                 </a>
                 <a href="/admin/loyalty/merchants" class="@(On("/admin/loyalty/merchants") ? "on" : "")"><svg><use href="#i-building" /></svg>Merchants &amp; dues</a>
                 <a href="/admin/loyalty/settlements" class="@(On("/admin/loyalty/settlements") ? "on" : "")"><svg><use href="#i-rupee" /></svg>Settlements</a>
-                <a href="/admin/loyalty/rewards" class="@(On("/admin/loyalty/rewards") ? "on" : "")"><svg><use href="#i-box" /></svg>Rewards marketplace</a>
+                @if (isSuper)
+                {
+                    <a href="/admin/loyalty/rewards" class="@(On("/admin/loyalty/rewards") ? "on" : "")"><svg><use href="#i-box" /></svg>Rewards marketplace</a>
+                }
                 <a href="/admin/loyalty/redemptions" class="@(On("/admin/loyalty/redemptions") ? "on" : "")"><svg><use href="#i-tag" /></svg>Redemptions
                     @if (ln?.ToFulfil > 0) { <span class="count" title="Waiting to be fulfilled">@ln.ToFulfil</span> }
                 </a>
                 <a href="/admin/loyalty/wallets" class="@(On("/admin/loyalty/wallets") ? "on" : "")"><svg><use href="#i-card" /></svg>Wallets</a>
-                <a href="/admin/loyalty/rules" class="@(On("/admin/loyalty/rules") ? "on" : "")"><svg><use href="#i-pulse" /></svg>Reward rules</a>
+                @if (isSuper)
+                {
+                    <a href="/admin/loyalty/rules" class="@(On("/admin/loyalty/rules") ? "on" : "")"><svg><use href="#i-pulse" /></svg>Reward rules</a>
+                }
                 <a href="/admin/loyalty/fraud" class="@(On("/admin/loyalty/fraud") ? "on" : "")"><svg><use href="#i-alert" /></svg>Fraud monitor
                     @if (ln?.OpenFraud > 0) { <span class="count" title="Open flags">@ln.OpenFraud</span> }
                 </a>
-                <a href="/admin/loyalty/settings" class="@(On("/admin/loyalty/settings") ? "on" : "")"><svg><use href="#i-key" /></svg>Loyalty settings</a>
-                <a href="/admin/loyalty/audit" class="@(On("/admin/loyalty/audit") ? "on" : "")"><svg><use href="#i-lock" /></svg>Audit log</a>
+                @if (isSuper)
+                {
+                    <a href="/admin/loyalty/settings" class="@(On("/admin/loyalty/settings") ? "on" : "")"><svg><use href="#i-key" /></svg>Loyalty settings</a>
+                    <a href="/admin/loyalty/audit" class="@(On("/admin/loyalty/audit") ? "on" : "")"><svg><use href="#i-lock" /></svg>Audit log</a>
+                }
 
                 <div class="nav-label">Help</div>
                 <a href="/admin/support" class="@(On("/admin/support") ? "on" : "")"><svg><use href="#i-chat" /></svg>Support tickets
@@ -85,7 +106,7 @@
 
             <div class="side-foot">
                 <span class="av round" style="--h:@AdminUi.Hue(adminName)">@AdminUi.Initials(adminName)</span>
-                <div class="who"><b>@adminName</b><span>Administrator</span></div>
+                <div class="who"><b>@adminName</b><span title="@areaText">@(isSuper ? "Super Admin" : "Admin · " + areaText)</span></div>
                 <form method="post" asp-antiforgery="true" action="/admin/logout" class="inline">
                     <button class="icon-btn" type="submit" title="Sign out" aria-label="Sign out"><svg><use href="#i-logout" /></svg></button>
                 </form>

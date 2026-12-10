@@ -58,18 +58,29 @@ namespace Connect_Guru.Repositories
     {
         private readonly string _connectionString;
         private readonly AdminSchemaInfo _schema;
+        private readonly Services.AdminScope _scope;
         private HashSet<string> _tables = new(StringComparer.OrdinalIgnoreCase);
 
-        public AdminDashboardRepository(IConfiguration configuration, AdminSchemaInfo schema)
+        public AdminDashboardRepository(IConfiguration configuration, AdminSchemaInfo schema, Services.AdminScope scope)
         {
             _connectionString = configuration.GetConnectionString("DefaultConnection")
                 ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
             _schema = schema;
+            _scope = scope;
         }
 
         // ── plumbing ────────────────────────────────────────────────────────────
 
-        private async Task LoadSchemaAsync() => _tables = await _schema.GetTablesAsync();
+        private async Task LoadSchemaAsync()
+        {
+            _tables = await _schema.GetTablesAsync();
+            await _scope.EnsureAsync();
+        }
+
+        // ── area (sector) filters: "1=1" for SuperAdmin, the admin's cities otherwise ──
+        private string C(string alias) => _scope.City(alias);             // row's own City column
+        private string BZ(string businessIdColumn) => _scope.Biz(businessIdColumn);
+        private string US(string userIdColumn) => _scope.Usr(userIdColumn);
 
         private bool Has(string table) => _tables.Contains(table);
 
@@ -291,35 +302,35 @@ namespace Connect_Guru.Repositories
             };
 
             string Role(string name) =>
-                $"(SELECT COUNT(DISTINCT ur.UserId) FROM UserRoles ur INNER JOIN Roles r ON r.RoleId = ur.RoleId WHERE r.RoleName = '{name}')";
+                $"(SELECT COUNT(DISTINCT ur.UserId) FROM UserRoles ur INNER JOIN Roles r ON r.RoleId = ur.RoleId WHERE r.RoleName = '{name}' AND {US("ur.UserId")})";
 
             var sql = $@"SELECT
                 {Role("User")} AS Customers,
                 {Role("Business")} AS Owners,
-                (SELECT COUNT(*) FROM Users) AS TotalUsers,
-                (SELECT COUNT(*) FROM Users WHERE CreatedAt >= NOW() - INTERVAL 7 DAY) AS NewUsers7,
-                (SELECT COUNT(*) FROM Users WHERE CreatedAt >= NOW() - INTERVAL 14 DAY AND CreatedAt < NOW() - INTERVAL 7 DAY) AS NewUsersPrev7,
-                (SELECT COUNT(*) FROM Businesses) AS Businesses,
-                (SELECT COUNT(*) FROM Businesses WHERE Status = 'Pending') AS PendingBusinesses,
-                (SELECT COUNT(*) FROM Businesses WHERE CreatedAt >= NOW() - INTERVAL 7 DAY) AS NewBiz7,
-                (SELECT COUNT(*) FROM Businesses WHERE CreatedAt >= NOW() - INTERVAL 14 DAY AND CreatedAt < NOW() - INTERVAL 7 DAY) AS NewBizPrev7,
-                (SELECT COUNT(*) FROM Demands) AS Demands,
-                (SELECT COUNT(*) FROM Demands WHERE Status = 'Open') AS OpenDemands,
-                (SELECT COUNT(*) FROM Demands WHERE CreatedAt >= NOW() - INTERVAL 7 DAY) AS NewDemands7,
-                (SELECT COUNT(*) FROM Demands WHERE CreatedAt >= NOW() - INTERVAL 14 DAY AND CreatedAt < NOW() - INTERVAL 7 DAY) AS NewDemandsPrev7,
-                (SELECT COUNT(*) FROM DemandResponses) AS Responses,
-                (SELECT COUNT(*) FROM DemandResponses WHERE Status = 'Accepted') AS AcceptedResponses,
-                {Opt("BusinessInquiries", "(SELECT COUNT(*) FROM BusinessInquiries)")} AS Inquiries,
-                {Opt("BusinessReviews", "(SELECT COUNT(*) FROM BusinessReviews)")} AS Reviews,
-                {Opt("BusinessReviews", "(SELECT COALESCE(AVG(Rating), 0) FROM BusinessReviews)")} AS AvgRating,
-                (SELECT COALESCE(SUM(Amount), 0) FROM Payments WHERE Status = 'Success') AS RevenueTotal,
-                (SELECT COALESCE(SUM(Amount), 0) FROM Payments WHERE Status = 'Success'
+                (SELECT COUNT(*) FROM Users u WHERE {C("u")}) AS TotalUsers,
+                (SELECT COUNT(*) FROM Users u WHERE CreatedAt >= NOW() - INTERVAL 7 DAY AND {C("u")}) AS NewUsers7,
+                (SELECT COUNT(*) FROM Users u WHERE CreatedAt >= NOW() - INTERVAL 14 DAY AND CreatedAt < NOW() - INTERVAL 7 DAY AND {C("u")}) AS NewUsersPrev7,
+                (SELECT COUNT(*) FROM Businesses b WHERE {C("b")}) AS Businesses,
+                (SELECT COUNT(*) FROM Businesses b WHERE Status = 'Pending' AND {C("b")}) AS PendingBusinesses,
+                (SELECT COUNT(*) FROM Businesses b WHERE CreatedAt >= NOW() - INTERVAL 7 DAY AND {C("b")}) AS NewBiz7,
+                (SELECT COUNT(*) FROM Businesses b WHERE CreatedAt >= NOW() - INTERVAL 14 DAY AND CreatedAt < NOW() - INTERVAL 7 DAY AND {C("b")}) AS NewBizPrev7,
+                (SELECT COUNT(*) FROM Demands d WHERE {C("d")}) AS Demands,
+                (SELECT COUNT(*) FROM Demands d WHERE Status = 'Open' AND {C("d")}) AS OpenDemands,
+                (SELECT COUNT(*) FROM Demands d WHERE CreatedAt >= NOW() - INTERVAL 7 DAY AND {C("d")}) AS NewDemands7,
+                (SELECT COUNT(*) FROM Demands d WHERE CreatedAt >= NOW() - INTERVAL 14 DAY AND CreatedAt < NOW() - INTERVAL 7 DAY AND {C("d")}) AS NewDemandsPrev7,
+                (SELECT COUNT(*) FROM DemandResponses WHERE {BZ("BusinessId")}) AS Responses,
+                (SELECT COUNT(*) FROM DemandResponses WHERE Status = 'Accepted' AND {BZ("BusinessId")}) AS AcceptedResponses,
+                {Opt("BusinessInquiries", $"(SELECT COUNT(*) FROM BusinessInquiries WHERE {BZ("BusinessId")})")} AS Inquiries,
+                {Opt("BusinessReviews", $"(SELECT COUNT(*) FROM BusinessReviews WHERE {BZ("BusinessId")})")} AS Reviews,
+                {Opt("BusinessReviews", $"(SELECT COALESCE(AVG(Rating), 0) FROM BusinessReviews WHERE {BZ("BusinessId")})")} AS AvgRating,
+                (SELECT COALESCE(SUM(Amount), 0) FROM Payments WHERE Status = 'Success' AND {BZ("BusinessId")}) AS RevenueTotal,
+                (SELECT COALESCE(SUM(Amount), 0) FROM Payments WHERE Status = 'Success' AND {BZ("BusinessId")}
                     AND COALESCE(PaidAt, CreatedAt) >= DATE_FORMAT(CURDATE(), '%Y-%m-01')) AS RevenueThisMonth,
-                (SELECT COALESCE(SUM(Amount), 0) FROM Payments WHERE Status = 'Success'
+                (SELECT COALESCE(SUM(Amount), 0) FROM Payments WHERE Status = 'Success' AND {BZ("BusinessId")}
                     AND COALESCE(PaidAt, CreatedAt) >= DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m-01')
                     AND COALESCE(PaidAt, CreatedAt) <  DATE_FORMAT(CURDATE(), '%Y-%m-01')) AS RevenueLastMonth,
                 (SELECT COUNT(*) FROM BusinessSubscriptions s INNER JOIN Plans p ON p.PlanId = s.PlanId
-                    WHERE s.Status = 'Active' AND p.Price > 0) AS PaidSubs";
+                    WHERE s.Status = 'Active' AND p.Price > 0 AND {BZ("s.BusinessId")}) AS PaidSubs";
 
             await QueryAsync(sql, r =>
             {
@@ -336,18 +347,18 @@ namespace Connect_Guru.Repositories
                 return 0;
             });
 
-            vm.BusinessStatus = (await QueryAsync("SELECT Status, COUNT(*) AS C FROM Businesses GROUP BY Status",
+            vm.BusinessStatus = (await QueryAsync($"SELECT Status, COUNT(*) AS C FROM Businesses b WHERE {C("b")} GROUP BY Status",
                 r => (S(r, "Status"), I(r, "C")))).ToDictionary(x => x.Item1, x => x.Item2);
 
             vm.Daily = await GetDailyAsync(30);
             vm.RevenueByMonth = await GetRevenueByMonthAsync(6);
             vm.TopCategories = (await GetCategoriesAsync())
                 .OrderByDescending(c => c.DemandCount + c.BusinessCount).Take(6).ToList();
-            vm.PendingList = await QueryAsync($"{BusinessSelect} WHERE b.Status = 'Pending' ORDER BY b.CreatedAt DESC LIMIT 6", MapBusiness);
+            vm.PendingList = await QueryAsync($"{BusinessSelect} WHERE b.Status = 'Pending' AND {C("b")} ORDER BY b.CreatedAt DESC LIMIT 6", MapBusiness);
             vm.Activity = await GetActivityAsync(null, 1, 12);
-            vm.LatestDemands = await QueryAsync($"{DemandSelect} ORDER BY d.CreatedAt DESC LIMIT 8", MapDemand);
+            vm.LatestDemands = await QueryAsync($"{DemandSelect} WHERE {C("d")} ORDER BY d.CreatedAt DESC LIMIT 8", MapDemand);
             vm.TopBusinesses = await QueryAsync(
-                $"SELECT * FROM ({BusinessSelect} WHERE b.Status = 'Approved') x ORDER BY (x.ResponseCount * 3 + x.ReviewCount * 2 + x.FollowerCount + x.InquiryCount) DESC, x.Rating DESC LIMIT 5",
+                $"SELECT * FROM ({BusinessSelect} WHERE b.Status = 'Approved' AND {C("b")}) x ORDER BY (x.ResponseCount * 3 + x.ReviewCount * 2 + x.FollowerCount + x.InquiryCount) DESC, x.Rating DESC LIMIT 5",
                 MapBusiness);
             return vm;
         }
@@ -367,20 +378,21 @@ namespace Connect_Guru.Repositories
                 foreach (var (dt, c) in rows) if (map.TryGetValue(dt, out var p)) set(p, c);
             }
 
-            await Fill("Users", "CreatedAt", (p, c) => p.Signups = c);
-            await Fill("Demands", "CreatedAt", (p, c) => p.Demands = c);
-            await Fill("DemandResponses", "CreatedAt", (p, c) => p.Responses = c);
-            if (Has("BusinessInquiries")) await Fill("BusinessInquiries", "CreatedAt", (p, c) => p.Inquiries = c);
+            await Fill("Users", "CreatedAt", (p, c) => p.Signups = c, $"AND {C("Users")}");
+            await Fill("Demands", "CreatedAt", (p, c) => p.Demands = c, $"AND {C("Demands")}");
+            await Fill("DemandResponses", "CreatedAt", (p, c) => p.Responses = c, $"AND {BZ("BusinessId")}");
+            if (Has("BusinessInquiries")) await Fill("BusinessInquiries", "CreatedAt", (p, c) => p.Inquiries = c, $"AND {BZ("BusinessId")}");
             return map.Values.OrderBy(p => p.Date).ToList();
         }
 
         public async Task<List<MonthPoint>> GetRevenueByMonthAsync(int months)
         {
+            await _scope.EnsureAsync();
             var today = Connect_Guru.Controllers.AdminPanel.AdminUi.Now.Date;
             var first = new DateTime(today.Year, today.Month, 1).AddMonths(-(months - 1));
-            var rows = await QueryAsync(@"
+            var rows = await QueryAsync($@"
                 SELECT DATE_FORMAT(COALESCE(PaidAt, CreatedAt), '%Y-%m') AS Ym, SUM(Amount) AS Amt, COUNT(*) AS C
-                FROM Payments WHERE Status = 'Success' AND COALESCE(PaidAt, CreatedAt) >= @First
+                FROM Payments WHERE Status = 'Success' AND COALESCE(PaidAt, CreatedAt) >= @First AND {BZ("BusinessId")}
                 GROUP BY Ym", r => (S(r, "Ym"), D(r, "Amt"), I(r, "C")), ("@First", first));
             return Enumerable.Range(0, months).Select(i =>
             {
@@ -400,38 +412,38 @@ namespace Connect_Guru.Repositories
             await LoadSchemaAsync();
             var take = page * pageSize;
             var parts = new List<string>();
-            string Part(string k, string uid, string uname, string bid, string bname, string refId, string refText, string at, string from) =>
+            string Part(string k, string uid, string uname, string bid, string bname, string refId, string refText, string at, string from, string scope) =>
                 $@"(SELECT {Txt($"'{k}'")} AS Kind, {uid} AS UserId, {Txt(uname)} AS UserName, {bid} AS BusinessId, {Txt(bname)} AS BusinessName,
-                           {refId} AS RefId, {Txt(refText)} AS RefText, {at} AS At {from} ORDER BY {at} DESC LIMIT {take})";
+                           {refId} AS RefId, {Txt(refText)} AS RefText, {at} AS At {from} {(from.Contains(" WHERE ") ? "AND" : "WHERE")} {scope} ORDER BY {at} DESC LIMIT {take})";
 
             bool Want(string k) => string.IsNullOrEmpty(kind) || kind == k;
 
             if (Want("signup"))
-                parts.Add(Part("signup", "u.UserId", "u.FullName", "NULL", "NULL", "NULL", "COALESCE(" + RoleExpr + ", 'User')", "u.CreatedAt", "FROM Users u"));
+                parts.Add(Part("signup", "u.UserId", "u.FullName", "NULL", "NULL", "NULL", "COALESCE(" + RoleExpr + ", 'User')", "u.CreatedAt", "FROM Users u", C("u")));
             if (Want("business"))
                 parts.Add(Part("business", "b.OwnerUserId", "ou.FullName", "b.BusinessId", "b.BusinessName", "NULL", "b.City", "b.CreatedAt",
-                    "FROM Businesses b LEFT JOIN Users ou ON ou.UserId = b.OwnerUserId"));
+                    "FROM Businesses b LEFT JOIN Users ou ON ou.UserId = b.OwnerUserId", C("b")));
             if (Want("demand"))
                 parts.Add(Part("demand", "d.UserId", "u.FullName", "NULL", "NULL", "d.DemandId", "d.Title", "d.CreatedAt",
-                    "FROM Demands d LEFT JOIN Users u ON u.UserId = d.UserId"));
+                    "FROM Demands d LEFT JOIN Users u ON u.UserId = d.UserId", C("d")));
             if (Want("response"))
                 parts.Add(Part("response", "d.UserId", "cu.FullName", "dr.BusinessId", "b.BusinessName", "dr.DemandId", "d.Title", "dr.CreatedAt",
-                    "FROM DemandResponses dr LEFT JOIN Businesses b ON b.BusinessId = dr.BusinessId LEFT JOIN Demands d ON d.DemandId = dr.DemandId LEFT JOIN Users cu ON cu.UserId = d.UserId"));
+                    "FROM DemandResponses dr LEFT JOIN Businesses b ON b.BusinessId = dr.BusinessId LEFT JOIN Demands d ON d.DemandId = dr.DemandId LEFT JOIN Users cu ON cu.UserId = d.UserId", C("b")));
             if (Want("review") && Has("BusinessReviews"))
                 parts.Add(Part("review", "rv.UserId", "u.FullName", "rv.BusinessId", "b.BusinessName", "rv.Rating", "rv.Comment", "rv.CreatedAt",
-                    "FROM BusinessReviews rv LEFT JOIN Users u ON u.UserId = rv.UserId LEFT JOIN Businesses b ON b.BusinessId = rv.BusinessId"));
+                    "FROM BusinessReviews rv LEFT JOIN Users u ON u.UserId = rv.UserId LEFT JOIN Businesses b ON b.BusinessId = rv.BusinessId", C("b")));
             if (Want("inquiry") && Has("BusinessInquiries"))
                 parts.Add(Part("inquiry", "iq.UserId", "u.FullName", "iq.BusinessId", "b.BusinessName", "iq.InquiryId", "iq.Message", "iq.CreatedAt",
-                    "FROM BusinessInquiries iq LEFT JOIN Users u ON u.UserId = iq.UserId LEFT JOIN Businesses b ON b.BusinessId = iq.BusinessId"));
+                    "FROM BusinessInquiries iq LEFT JOIN Users u ON u.UserId = iq.UserId LEFT JOIN Businesses b ON b.BusinessId = iq.BusinessId", C("b")));
             if (Want("payment"))
                 parts.Add(Part("payment", "NULL", "NULL", "py.BusinessId", "b.BusinessName", "py.PaymentId", "CAST(py.Amount AS CHAR)", "COALESCE(py.PaidAt, py.CreatedAt)",
-                    "FROM Payments py LEFT JOIN Businesses b ON b.BusinessId = py.BusinessId WHERE py.Status = 'Success'"));
+                    "FROM Payments py LEFT JOIN Businesses b ON b.BusinessId = py.BusinessId WHERE py.Status = 'Success'", C("b")));
             if (Want("comment") && Has("DemandComments"))
                 parts.Add(Part("comment", "dc.UserId", "u.FullName", "NULL", "NULL", "dc.DemandId", "d.Title", "dc.CreatedAt",
-                    "FROM DemandComments dc LEFT JOIN Users u ON u.UserId = dc.UserId LEFT JOIN Demands d ON d.DemandId = dc.DemandId WHERE dc.IsDeleted = 0"));
+                    "FROM DemandComments dc LEFT JOIN Users u ON u.UserId = dc.UserId LEFT JOIN Demands d ON d.DemandId = dc.DemandId WHERE dc.IsDeleted = 0", C("d")));
             if (Want("follow") && Has("BusinessFollowers"))
                 parts.Add(Part("follow", "f.UserId", "u.FullName", "f.BusinessId", "b.BusinessName", "NULL", "NULL", "f.CreatedAt",
-                    "FROM BusinessFollowers f LEFT JOIN Users u ON u.UserId = f.UserId LEFT JOIN Businesses b ON b.BusinessId = f.BusinessId"));
+                    "FROM BusinessFollowers f LEFT JOIN Users u ON u.UserId = f.UserId LEFT JOIN Businesses b ON b.BusinessId = f.BusinessId", C("b")));
 
             if (parts.Count == 0) return new();
             var sql = $"SELECT * FROM ({string.Join(" UNION ALL ", parts)}) x ORDER BY x.At DESC LIMIT {pageSize} OFFSET {(page - 1) * pageSize}";
@@ -460,6 +472,7 @@ namespace Connect_Guru.Repositories
                 ps.Add(("@Role", role));
             }
             if (!string.IsNullOrWhiteSpace(status)) { where.Add("u.Status = @Status"); ps.Add(("@Status", status)); }
+            where.Add(C("u"));
             var w = where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "";
             var order = sort switch
             {
@@ -475,18 +488,19 @@ namespace Connect_Guru.Repositories
 
         public async Task<Dictionary<string, int>> GetRoleCountsAsync()
         {
-            var rows = await QueryAsync(@"SELECT r.RoleName, COUNT(DISTINCT ur.UserId) AS C FROM UserRoles ur
-                                          INNER JOIN Roles r ON r.RoleId = ur.RoleId GROUP BY r.RoleName",
+            await _scope.EnsureAsync();
+            var rows = await QueryAsync($@"SELECT r.RoleName, COUNT(DISTINCT ur.UserId) AS C FROM UserRoles ur
+                                          INNER JOIN Roles r ON r.RoleId = ur.RoleId WHERE {US("ur.UserId")} GROUP BY r.RoleName",
                 r => (S(r, "RoleName"), I(r, "C")));
             var d = rows.ToDictionary(x => x.Item1, x => x.Item2, StringComparer.OrdinalIgnoreCase);
-            d[""] = (int)await CountAsync("SELECT COUNT(*) FROM Users");
+            d[""] = (int)await CountAsync($"SELECT COUNT(*) FROM Users u WHERE {C("u")}");
             return d;
         }
 
         public async Task<UserDetailVm?> GetUserDetailAsync(int userId)
         {
             await LoadSchemaAsync();
-            var user = (await QueryAsync($"{UserSelect} WHERE u.UserId = @Id", MapUser, ("@Id", userId))).FirstOrDefault();
+            var user = (await QueryAsync($"{UserSelect} WHERE u.UserId = @Id AND {C("u")}", MapUser, ("@Id", userId))).FirstOrDefault();
             if (user == null) return null;
 
             var vm = new UserDetailVm { User = user };
@@ -543,6 +557,7 @@ namespace Connect_Guru.Repositories
             }
             if (plan == "pro")  where.Add($"COALESCE((SELECT p.Price {ActivePlanJoin}), 0) > 0");
             if (plan == "free") where.Add($"COALESCE((SELECT p.Price {ActivePlanJoin}), 0) = 0");
+            where.Add(C("b"));
             var w = where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "";
             var order = sort switch
             {
@@ -559,7 +574,8 @@ namespace Connect_Guru.Repositories
 
         public async Task<Dictionary<string, int>> GetBusinessStatusCountsAsync()
         {
-            var d = (await QueryAsync("SELECT Status, COUNT(*) AS C FROM Businesses GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
+            await _scope.EnsureAsync();
+            var d = (await QueryAsync($"SELECT Status, COUNT(*) AS C FROM Businesses b WHERE {C("b")} GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
                 .ToDictionary(x => x.Item1, x => x.Item2, StringComparer.OrdinalIgnoreCase);
             d[""] = d.Values.Sum();
             return d;
@@ -568,6 +584,7 @@ namespace Connect_Guru.Repositories
         public async Task<BusinessDetailVm?> GetBusinessDetailAsync(int businessId, BusinessRepository businessRepository)
         {
             await LoadSchemaAsync();
+            if (!await _scope.CanSeeBusinessAsync(businessId)) return null;
             var business = await businessRepository.GetBusinessByIdAsync(businessId);
             if (business == null) return null;
             var row = (await QueryAsync($"{BusinessSelect} WHERE b.BusinessId = @Id", MapBusiness, ("@Id", businessId))).First();
@@ -622,6 +639,7 @@ namespace Connect_Guru.Repositories
             }
             if (!string.IsNullOrWhiteSpace(status)) { where.Add("d.Status = @Status"); ps.Add(("@Status", status)); }
             if (categoryId.HasValue) { where.Add("d.CategoryId = @Cat"); ps.Add(("@Cat", categoryId.Value)); }
+            where.Add(C("d"));
             var w = where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "";
             var order = sort switch
             {
@@ -638,7 +656,8 @@ namespace Connect_Guru.Repositories
 
         public async Task<Dictionary<string, int>> GetDemandStatusCountsAsync()
         {
-            var d = (await QueryAsync("SELECT Status, COUNT(*) AS C FROM Demands GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
+            await _scope.EnsureAsync();
+            var d = (await QueryAsync($"SELECT Status, COUNT(*) AS C FROM Demands d WHERE {C("d")} GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
                 .ToDictionary(x => x.Item1, x => x.Item2, StringComparer.OrdinalIgnoreCase);
             d[""] = d.Values.Sum();
             return d;
@@ -647,7 +666,7 @@ namespace Connect_Guru.Repositories
         public async Task<DemandDetailVm?> GetDemandDetailAsync(int demandId)
         {
             await LoadSchemaAsync();
-            var card = (await QueryAsync($"{DemandSelect} WHERE d.DemandId = @Id", MapDemand, ("@Id", demandId))).FirstOrDefault();
+            var card = (await QueryAsync($"{DemandSelect} WHERE d.DemandId = @Id AND {C("d")}", MapDemand, ("@Id", demandId))).FirstOrDefault();
             if (card == null) return null;
             var vm = new DemandDetailVm { Demand = card };
             await QueryAsync(@"SELECT d.Address, d.Country, d.Pincode, d.UpdatedAt, u.PhoneNumber, u.Email
@@ -683,6 +702,7 @@ namespace Connect_Guru.Repositories
 
         public async Task<PagedResult<ResponseRow>> GetResponsesAsync(string? q, string? status, int page, int pageSize)
         {
+            await _scope.EnsureAsync();
             var where = new List<string>();
             var ps = new List<(string, object?)>();
             if (!string.IsNullOrWhiteSpace(q))
@@ -691,6 +711,7 @@ namespace Connect_Guru.Repositories
                 ps.Add(("@Q", Like(q)));
             }
             if (!string.IsNullOrWhiteSpace(status)) { where.Add("dr.Status = @Status"); ps.Add(("@Status", status)); }
+            where.Add(BZ("dr.BusinessId"));
             var w = where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "";
             var total = (int)await CountAsync(@"SELECT COUNT(*) FROM DemandResponses dr LEFT JOIN Demands d ON d.DemandId = dr.DemandId
                 LEFT JOIN Users cu ON cu.UserId = d.UserId LEFT JOIN Businesses b ON b.BusinessId = dr.BusinessId" + w, ps.ToArray());
@@ -700,7 +721,8 @@ namespace Connect_Guru.Repositories
 
         public async Task<Dictionary<string, int>> GetResponseStatusCountsAsync()
         {
-            var d = (await QueryAsync("SELECT Status, COUNT(*) AS C FROM DemandResponses GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
+            await _scope.EnsureAsync();
+            var d = (await QueryAsync($"SELECT Status, COUNT(*) AS C FROM DemandResponses WHERE {BZ("BusinessId")} GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
                 .ToDictionary(x => x.Item1, x => x.Item2, StringComparer.OrdinalIgnoreCase);
             d[""] = d.Values.Sum();
             return d;
@@ -718,11 +740,12 @@ namespace Connect_Guru.Repositories
                 ps.Add(("@Q", Like(q)));
             }
             if (rating.HasValue) { where.Add("rv.Rating = @R"); ps.Add(("@R", rating.Value)); }
+            where.Add(BZ("rv.BusinessId"));
             var w = where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "";
             var total = (int)await CountAsync(@"SELECT COUNT(*) FROM BusinessReviews rv LEFT JOIN Businesses b ON b.BusinessId = rv.BusinessId
                 LEFT JOIN Users u ON u.UserId = rv.UserId" + w, ps.ToArray());
             var items = await QueryAsync($"{ReviewSelect}{w} ORDER BY rv.CreatedAt DESC LIMIT {pageSize} OFFSET {(page - 1) * pageSize}", MapReview, ps.ToArray());
-            var breakdown = (await QueryAsync("SELECT Rating, COUNT(*) AS C FROM BusinessReviews GROUP BY Rating", r => (I(r, "Rating"), I(r, "C"))))
+            var breakdown = (await QueryAsync($"SELECT Rating, COUNT(*) AS C FROM BusinessReviews WHERE {BZ("BusinessId")} GROUP BY Rating", r => (I(r, "Rating"), I(r, "C"))))
                 .ToDictionary(x => x.Item1, x => x.Item2);
             return (new PagedResult<ReviewRow> { Items = items, Total = total, Page = page, PageSize = pageSize }, breakdown, true);
         }
@@ -746,11 +769,12 @@ namespace Connect_Guru.Repositories
                 ps.Add(("@Q", Like(q)));
             }
             if (!string.IsNullOrWhiteSpace(status)) { where.Add("iq.Status = @Status"); ps.Add(("@Status", status)); }
+            where.Add(BZ("iq.BusinessId"));
             var w = where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "";
             var total = (int)await CountAsync(@"SELECT COUNT(*) FROM BusinessInquiries iq LEFT JOIN Businesses b ON b.BusinessId = iq.BusinessId
                 LEFT JOIN Users u ON u.UserId = iq.UserId" + w, ps.ToArray());
             var items = await QueryAsync($"{InquirySelect}{w} ORDER BY iq.CreatedAt DESC LIMIT {pageSize} OFFSET {(page - 1) * pageSize}", MapInquiry, ps.ToArray());
-            var counts = (await QueryAsync("SELECT Status, COUNT(*) AS C FROM BusinessInquiries GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
+            var counts = (await QueryAsync($"SELECT Status, COUNT(*) AS C FROM BusinessInquiries WHERE {BZ("BusinessId")} GROUP BY Status", r => (S(r, "Status"), I(r, "C"))))
                 .ToDictionary(x => x.Item1, x => x.Item2, StringComparer.OrdinalIgnoreCase);
             counts[""] = counts.Values.Sum();
             return (new PagedResult<InquiryRow> { Items = items, Total = total, Page = page, PageSize = pageSize }, counts, true);
@@ -760,6 +784,7 @@ namespace Connect_Guru.Repositories
 
         public async Task<PaymentsVm> GetPaymentsAsync(string? q, string? status, int page, int pageSize)
         {
+            await _scope.EnsureAsync();
             var where = new List<string>();
             var ps = new List<(string, object?)>();
             if (!string.IsNullOrWhiteSpace(q))
@@ -768,6 +793,7 @@ namespace Connect_Guru.Repositories
                 ps.Add(("@Q", Like(q)));
             }
             if (!string.IsNullOrWhiteSpace(status)) { where.Add("py.Status = @Status"); ps.Add(("@Status", status)); }
+            where.Add(BZ("py.BusinessId"));
             var w = where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "";
 
             var vm = new PaymentsVm();
@@ -777,19 +803,20 @@ namespace Connect_Guru.Repositories
                 Items = await QueryAsync($"{PaymentSelect}{w} ORDER BY py.CreatedAt DESC LIMIT {pageSize} OFFSET {(page - 1) * pageSize}", MapPayment, ps.ToArray()),
                 Total = total, Page = page, PageSize = pageSize,
             };
-            await QueryAsync(@"SELECT
-                    (SELECT COALESCE(SUM(Amount), 0) FROM Payments WHERE Status = 'Success') AS Total,
-                    (SELECT COALESCE(SUM(Amount), 0) FROM Payments WHERE Status = 'Success' AND COALESCE(PaidAt, CreatedAt) >= DATE_FORMAT(CURDATE(), '%Y-%m-01')) AS Month,
-                    (SELECT COUNT(*) FROM Payments WHERE Status = 'Success') AS Ok,
-                    (SELECT COUNT(*) FROM Payments WHERE Status = 'Failed') AS Failed,
-                    (SELECT COUNT(*) FROM Payments WHERE Status NOT IN ('Success', 'Failed')) AS Pending", r =>
+            var pz = BZ("BusinessId");
+            await QueryAsync($@"SELECT
+                    (SELECT COALESCE(SUM(Amount), 0) FROM Payments WHERE Status = 'Success' AND {pz}) AS Total,
+                    (SELECT COALESCE(SUM(Amount), 0) FROM Payments WHERE Status = 'Success' AND {pz} AND COALESCE(PaidAt, CreatedAt) >= DATE_FORMAT(CURDATE(), '%Y-%m-01')) AS Month,
+                    (SELECT COUNT(*) FROM Payments WHERE Status = 'Success' AND {pz}) AS Ok,
+                    (SELECT COUNT(*) FROM Payments WHERE Status = 'Failed' AND {pz}) AS Failed,
+                    (SELECT COUNT(*) FROM Payments WHERE Status NOT IN ('Success', 'Failed') AND {pz}) AS Pending", r =>
             {
                 vm.RevenueTotal = D(r, "Total"); vm.RevenueThisMonth = D(r, "Month");
                 vm.SuccessCount = I(r, "Ok"); vm.FailedCount = I(r, "Failed"); vm.PendingCount = I(r, "Pending");
                 return 0;
             });
             vm.RevenueByMonth = await GetRevenueByMonthAsync(12);
-            vm.ActiveSubscriptions = await QueryAsync($"{SubscriptionSelect} WHERE s.Status = 'Active' ORDER BY p.Price DESC, s.EndDate ASC", MapSubscription);
+            vm.ActiveSubscriptions = await QueryAsync($"{SubscriptionSelect} WHERE s.Status = 'Active' AND {BZ("s.BusinessId")} ORDER BY p.Price DESC, s.EndDate ASC", MapSubscription);
             vm.PlanMix = vm.ActiveSubscriptions.GroupBy(s => s.PlanName).ToDictionary(g => g.Key, g => g.Count());
             return vm;
         }
@@ -798,13 +825,14 @@ namespace Connect_Guru.Repositories
 
         public async Task<List<CategoryStat>> GetCategoriesAsync()
         {
-            return await QueryAsync(@"
+            await _scope.EnsureAsync();
+            return await QueryAsync($@"
                 SELECT c.CategoryId, c.CategoryName, c.Description, c.ImageUrl, c.IsActive,
-                       (SELECT COUNT(*) FROM BusinessCategories bc WHERE bc.CategoryId = c.CategoryId) AS BizCount,
+                       (SELECT COUNT(*) FROM BusinessCategories bc WHERE bc.CategoryId = c.CategoryId AND {BZ("bc.BusinessId")}) AS BizCount,
                        (SELECT COUNT(*) FROM BusinessCategories bc INNER JOIN Businesses b ON b.BusinessId = bc.BusinessId
-                         WHERE bc.CategoryId = c.CategoryId AND b.Status = 'Approved') AS ApprovedCount,
-                       (SELECT COUNT(*) FROM Demands d WHERE d.CategoryId = c.CategoryId) AS DemandCount,
-                       (SELECT COUNT(*) FROM Demands d WHERE d.CategoryId = c.CategoryId AND d.Status = 'Open') AS OpenCount
+                         WHERE bc.CategoryId = c.CategoryId AND b.Status = 'Approved' AND {C("b")}) AS ApprovedCount,
+                       (SELECT COUNT(*) FROM Demands d WHERE d.CategoryId = c.CategoryId AND {C("d")}) AS DemandCount,
+                       (SELECT COUNT(*) FROM Demands d WHERE d.CategoryId = c.CategoryId AND d.Status = 'Open' AND {C("d")}) AS OpenCount
                 FROM Categories c ORDER BY c.CategoryName", r => new CategoryStat
             {
                 CategoryId = I(r, "CategoryId"), Name = S(r, "CategoryName"), Description = SN(r, "Description"), ImageUrl = SN(r, "ImageUrl"),
@@ -826,11 +854,11 @@ namespace Connect_Guru.Repositories
             if (string.IsNullOrWhiteSpace(q)) return vm;
             var like = Like(q);
             var idMatch = int.TryParse(q.Trim().TrimStart('#'), out var id) ? id : -1;
-            vm.Users = await QueryAsync($"{UserSelect} WHERE u.UserId = @Id OR u.FullName LIKE @Q OR u.Email LIKE @Q OR u.PhoneNumber LIKE @Q ORDER BY u.CreatedAt DESC LIMIT 12",
+            vm.Users = await QueryAsync($"{UserSelect} WHERE (u.UserId = @Id OR u.FullName LIKE @Q OR u.Email LIKE @Q OR u.PhoneNumber LIKE @Q) AND {C("u")} ORDER BY u.CreatedAt DESC LIMIT 12",
                 MapUser, ("@Q", like), ("@Id", idMatch));
-            vm.Businesses = await QueryAsync($"{BusinessSelect} WHERE b.BusinessId = @Id OR b.BusinessName LIKE @Q OR b.City LIKE @Q OR b.PhoneNumber LIKE @Q OR b.Email LIKE @Q ORDER BY b.CreatedAt DESC LIMIT 12",
+            vm.Businesses = await QueryAsync($"{BusinessSelect} WHERE (b.BusinessId = @Id OR b.BusinessName LIKE @Q OR b.City LIKE @Q OR b.PhoneNumber LIKE @Q OR b.Email LIKE @Q) AND {C("b")} ORDER BY b.CreatedAt DESC LIMIT 12",
                 MapBusiness, ("@Q", like), ("@Id", idMatch));
-            vm.Demands = await QueryAsync($"{DemandSelect} WHERE d.DemandId = @Id OR d.Title LIKE @Q OR d.Description LIKE @Q OR d.City LIKE @Q ORDER BY d.CreatedAt DESC LIMIT 12",
+            vm.Demands = await QueryAsync($"{DemandSelect} WHERE (d.DemandId = @Id OR d.Title LIKE @Q OR d.Description LIKE @Q OR d.City LIKE @Q) AND {C("d")} ORDER BY d.CreatedAt DESC LIMIT 12",
                 MapDemand, ("@Q", like), ("@Id", idMatch));
             return vm;
         }
@@ -841,7 +869,10 @@ namespace Connect_Guru.Repositories
                 r => (I(r, "PlanId"), I(r, "ActiveCount"), I(r, "TotalCount"))))
             .ToDictionary(x => x.Item1, x => (x.Item2, x.Item3));
 
-        public async Task<int> PendingBusinessCountAsync() =>
-            (int)await CountAsync("SELECT COUNT(*) FROM Businesses WHERE Status = 'Pending'");
+        public async Task<int> PendingBusinessCountAsync()
+        {
+            await _scope.EnsureAsync();
+            return (int)await CountAsync($"SELECT COUNT(*) FROM Businesses b WHERE b.Status = 'Pending' AND {C("b")}");
+        }
     }
 }

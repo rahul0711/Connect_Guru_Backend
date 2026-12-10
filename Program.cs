@@ -44,6 +44,8 @@ builder.Services.AddScoped<BusinessDtoComposer>();
 builder.Services.AddSingleton<ImageStorageService>();
 
 // Admin web dashboard (/admin): reporting + moderation over the existing tables (no schema changes)
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<AdminScope>();
 builder.Services.AddSingleton<AdminSchemaInfo>();
 builder.Services.AddScoped<AdminDashboardRepository>();
 builder.Services.AddScoped<AdminManageRepository>();
